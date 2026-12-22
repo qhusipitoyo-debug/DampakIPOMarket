@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Macro Desk — DXY / US-10Y directional</title>
+<style>body{font-family:system-ui,sans-serif;margin:16px;background:#0d1117;color:#e6edf3}select,input,button{padding:6px}</style>
+</head>
+<body>
+<h1>Macro Desk — DXY / US-10Y directional (GOLD, BTC, ETH)</h1>
+<div>
+  <label>Market <select id="sym"></label></label>
+  <label>Timeframe <select id="tf"><option value="H4">H4</option><option value="H1">H1</option><option value="M15">M15</option><option value="D1">D1</option></select></label>
+  <button id="go">Get signal</button>
+</div>
+<div id="out"></div>
+<script type="module" src="./macro-ui.js"></script>
+</body>
+</html>

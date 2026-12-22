@@ -2,6 +2,7 @@
 import { studyStats, averagePath, eventPhase, eventTilt, marketCard, realizedEventWindow, signalWindowText, EVENT_BETA } from './ipo-impact.js';
 import { IPO_CURVES } from './ipo_impact_data.js';
 import { PAIR } from './pair_snapshot.js';
+import { MACRO } from './macrosnapshot.js';
 
 const state = {
   ipoIso: new Date().toISOString().slice(0, 10),
@@ -111,6 +112,16 @@ function buildRealisasiRows() {
     rows.push({ market: idx, base: baseVal, last: baseVal + (cum - 1) * baseVal, pct: +(100 * (cum - 1)).toFixed(2),
       direction: (cum > 1) ? 'BUY' : 'SELL',
       tp: baseVal + (cum - 1) * baseVal, sl: baseVal, expired: 'H+20 rel IPO' });
+  }
+  // Forex/macro proxies from Yahoo snapshot (DXY, US10Y)
+  for (const [label, sym] of [['DXY (forex)', 'DX-Y.NYB'], ['US10Y (yield)', '^TNX']]) {
+    const series = (MACRO[sym] || []).map(r => ({ t: r.t, c: r.c }));
+    if (series.length < 2) continue;
+    const base = series[0].c, last = series.at(-1).c;
+    const pct = +(100 * (last / base - 1)).toFixed(2);
+    const values = series.map(b => b.c);
+    rows.push({ market: label, base, last, pct, direction: pct > 0 ? 'BUY' : 'SELL',
+      tp: Math.max(...values), sl: Math.min(...values), expired: 'H+20 rel IPO' });
   }
   return rows;
 }
