@@ -149,7 +149,8 @@ export function marketCard({ symbol, base, tilt, gate, tf, decimals }) {
   return {
     symbol, base, tiltScore, score: +score.toFixed(2), action: base.action,
     entry: base.entry, entryLimit: base.entryLimit, tp: base.tp, sl: base.sl,
-    rr: base.rr, atr: base.atr, components: base.components, projection: base.projection,
+    rr: base.rr, atr: base.atr, confidence: base.confidence,
+    components: base.components, projection: base.projection,
     gate: gate || { status: 'CLEAR' }, tf: tf || null, decimals: decimals ?? 2,
     tilt: tilt || null,
   };

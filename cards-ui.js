@@ -1,5 +1,5 @@
 // cards-ui.js — market cards: base pair/macro signals + UOBKH IPO event study overlay.
-import { studyStats, averagePath, eventPhase, eventTilt, marketCard, realizedEventWindow, signalWindowText, EVENT_BETA } from './ipo-impact.js?v=1';
+import { studyStats, averagePath, eventPhase, eventTilt, marketCard, realizedEventWindow, signalWindowText, EVENT_BETA } from './ipo-impact.js';
 
 const state = {
   ipoIso: new Date().toISOString().slice(0, 10),
