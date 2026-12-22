@@ -1,5 +1,7 @@
 // cards-ui.js — market cards: base pair/macro signals + UOBKH IPO event study overlay.
 import { studyStats, averagePath, eventPhase, eventTilt, marketCard, realizedEventWindow, signalWindowText, EVENT_BETA } from './ipo-impact.js';
+import { IPO_CURVES } from './ipo_impact_data.js';
+import { PAIR } from './pair_snapshot.js';
 
 const state = {
   ipoIso: new Date().toISOString().slice(0, 10),
@@ -28,6 +30,7 @@ const BASE = {
     projection: { price: 4.0, movePct: -0.1 } },
 };
 
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const el = (id) => document.getElementById(id);
 const set = (id, text, cls) => { const n = el(id); if (!n) return; n.textContent = text; if (cls != null) n.className = cls; };
 const fmt = (x, d = 2) => Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -68,21 +71,50 @@ function renderCards() {
   }
 }
 
+function buildRealisasiRows() {
+  // 7 markets: GOLD, BTC, ETH, ANT (from pair snapshot) + SP500, DJIA, NASDAQ (from IPO curves).
+  const rows = [];
+  const idxCols = { SP500: 1, DJIA: 2, NASDAQ: 3 };
+  for (const sym of ['GOLD', 'BTC', 'ETH', 'ANT']) {
+    const key = sym === 'GOLD' ? 'xyz:GOLD' : (sym === 'ANT' ? 'xyz:ANT' : sym);
+    const closes = (PAIR[key] || []).map(r => r.c);
+    if (closes.length < 2) continue;
+    const base = closes[0], last = closes.at(-1);
+    rows.push({ market: sym, base, last, pct: +(100 * (last / base - 1)).toFixed(2) });
+  }
+  for (const idx of ['SP500', 'DJIA', 'NASDAQ']) {
+    const col = idxCols[idx];
+    const byRel = new Map();
+    for (const curve of Object.values(IPO_CURVES)) {
+      for (const r of curve) {
+        if (!byRel.has(r[0])) byRel.set(r[0], []);
+        byRel.get(r[0]).push(r[col]);
+      }
+    }
+    let cum = 1;
+    for (const rel of [...byRel.keys()].sort((a, b) => a - b)) {
+      const m = mean(byRel.get(rel));
+      cum *= (1 + m / 100);
+    }
+    let baseVal = null;
+    for (const rel of [...byRel.keys()].sort((a, b) => a - b)) {
+      if (rel === -10) baseVal = mean(byRel.get(rel));
+    }
+    rows.push({ market: idx, base: baseVal, last: baseVal + (cum - 1) * baseVal, pct: +(100 * (cum - 1)).toFixed(2) });
+  }
+  return rows;
+}
+
 function renderRealisasi() {
   const box = el('realisasi');
   box.innerHTML = '';
-  const stats = studyStats(state.index);
   const t = document.createElement('table');
-  t.innerHTML = '<tr><th>rel</th><th>mean</th><th>p25</th><th>p75</th><th>n</th></tr>';
-  for (const row of averagePath(state.index)) {
-    t.insertRow();
-    t.rows[t.rows.length - 1].innerHTML = `<td>${row.rel}</td><td>${row.mean}</td><td>${row.p25}</td><td>${row.p75}</td><td>${row.n}</td>`;
+  t.innerHTML = '<tr><th>Pasar</th><th>Baseline</th><th>Terakhir</th><th>Realisasi %</th></tr>';
+  for (const r of buildRealisasiRows()) {
+    const tr = t.insertRow();
+    tr.innerHTML = `<td>${r.market}</td><td>${fmt(r.base)}</td><td>${fmt(r.last)}</td><td>${r.pct}%</td>`;
   }
   box.append(t);
-  const h = document.createElement('div');
-  h.className = 'hint';
-  h.textContent = `avg window drawdown ${stats.avgWindowDrawdownPct}% · avg window max ${stats.avgWindowMaxPct}%`;
-  box.append(h);
 }
 
 function bind() {
