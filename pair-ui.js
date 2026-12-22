@@ -11,7 +11,7 @@ async function go() {
   if (a === b) { out.textContent = 'Pilih dua simbol berbeda'; return; }
   const c = composeSignal({ symbols: [a, b], calendar: { isBlocked } });
   if (!c.ok) { out.textContent = `Signal tidak aktif: ${c.reason}`; return; }
-  out.innerHTML = `<b>${a}/${b}</b> · ${c.action} · z=${c.z.toFixed(2)} · regime=${c.regime}<br>
+  out.innerHTML = `<b>${a}/${b}</b> · ${c.trade.action} · z=${c.z.toFixed(2)} · regime=${c.regime}<br>
     entry A=${c.trade.entryA} B=${c.trade.entryB} · TP A=${c.trade.tpA} B=${c.trade.tpB}<br>
     SL A=${c.trade.slA} B=${c.trade.slB} · RR=${c.rr.toFixed(2)} · conf=${c.confidence.toFixed(1)}`;
 }
