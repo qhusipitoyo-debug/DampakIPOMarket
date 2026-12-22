@@ -43,7 +43,19 @@ function phaseInfo() {
 function renderEventBadge() {
   const phase = phaseInfo();
   const tilt = eventTilt(phase, state.index);
-  set('eventBadge', `IPO ${phase.ipoIso} · ≈ H${phase.rel >= 0 ? '+' : ''}${phase.rel} (${phase.diffDays >= 0 ? '+' : ''}${phase.diffDays} hari kalender) · ${phase.phase} · tilt risiko ${tilt.tilt > 0 ? '+' : ''}${tilt.tilt}`, 'hint');
+  const badge = el('eventBadge');
+  if (badge) {
+    badge.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+        <div><b>IPO ${phase.ipoIso}</b> · ≈ H${phase.rel >= 0 ? '+' : ''}${phase.rel} (${phase.diffDays >= 0 ? '+' : ''}${phase.diffDays} hari kalender) · <b>${phase.phase}</b></div>
+        <div class="pill" style="padding:4px 10px">tilt risiko <b style="margin-left:6px;color:${tilt.tilt >= 0 ? '#86efac' : '#fda4af'}">${tilt.tilt > 0 ? '+' : ''}${tilt.tilt}</b></div>
+      </div>
+      <div class="muted" style="margin-top:8px">${tilt.note}</div>`;
+  }
+  const mPhase = el('mPhase'); if (mPhase) mPhase.textContent = phase.phase;
+  const mTf = el('mTf'); if (mTf) mTf.textContent = state.tf;
+  const mIndex = el('mIndex'); if (mIndex) mIndex.textContent = state.index;
+  const mMarkets = el('mMarkets'); if (mMarkets) mMarkets.textContent = String(4);
 }
 
 function renderCards() {
@@ -54,20 +66,40 @@ function renderCards() {
     const phase = phaseInfo();
     const tilt = eventTilt(phase, state.index);
     const card = marketCard({ symbol, base, tilt, gate: { status: 'CLEAR' }, tf: { id: state.tf }, decimals: 2 });
+    const action = (card.action || 'WAIT').toUpperCase();
+    const dirClass = action === 'BUY' ? 'buy' : action === 'SELL' ? 'sell' : 'wait';
+    const conf = Math.max(0, Math.min(100, Number(card.confidence) || 0));
+    const scoreClass = Number(card.score) >= 0 ? 'pos' : 'neg';
     const c = document.createElement('div');
     c.className = 'card';
     c.innerHTML = `
-      <h3>${symbol}</h3>
-      <div class="kv"><span>Aksi</span><b>${card.action}</b></div>
-      <div class="kv"><span>Skor</span><b>${fmt(card.score)}</b></div>
-      <div class="kv"><span>Confidence</span><b>${card.confidence}</b></div>
-      <div class="kv"><span>R:R</span><b>${card.rr}</b></div>
-      <div class="kv"><span>Entry</span><b>${fmt(card.entry)}</b></div>
-      <div class="kv"><span>Entry limit</span><b>${fmt(card.entryLimit)}</b></div>
-      <div class="kv"><span>TP</span><b>${fmt(card.tp)}</b></div>
-      <div class="kv"><span>SL</span><b>${fmt(card.sl)}</b></div>
+      <div class="cardHead">
+        <div class="sym">
+          <div class="symIcon">${symbol.slice(0, 3)}</div>
+          <div>
+            <h3>${symbol}</h3>
+            <div class="sub">${state.tf} · event-overlay aktif</div>
+          </div>
+        </div>
+        <span class="badge ${dirClass}">${action}</span>
+      </div>
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Skor</div><div class="v ${scoreClass}">${fmt(card.score)}</div></div>
+        <div class="metric"><div class="k">R:R</div><div class="v">${card.rr}</div></div>
+        <div class="metric"><div class="k">Entry</div><div class="v">${fmt(card.entry)}</div></div>
+        <div class="metric"><div class="k">Entry limit</div><div class="v">${fmt(card.entryLimit)}</div></div>
+      </div>
+
+      <div class="confWrap">
+        <div class="confRow"><span>Confidence</span><b>${conf}%</b></div>
+        <div class="bar"><i style="width:${conf}%"></i></div>
+      </div>
+
+      <div class="kv"><span>TP</span><b class="pos">${fmt(card.tp)}</b></div>
+      <div class="kv"><span>SL</span><b class="neg">${fmt(card.sl)}</b></div>
       <div class="kv"><span>Masa aktif sinyal</span><b>${signalWindowText(phase)}</b></div>
-      <div class="hint">driver: makro ${card.components.macroBias} · tren ${card.components.trend} · rev ${card.components.rev} · news ${card.components.news} · IPO-event ${card.tiltScore} (β ${EVENT_BETA[symbol]})</div>`;
+      <div class="hint">Driver: makro ${card.components.macroBias} · tren ${card.components.trend} · rev ${card.components.rev} · news ${card.components.news} · IPO-event ${card.tiltScore} (β ${EVENT_BETA[symbol]})</div>`;
     box.append(c);
   }
 }
@@ -130,12 +162,31 @@ function renderRealisasi() {
   const box = el('realisasi');
   box.innerHTML = '';
   const t = document.createElement('table');
-  t.innerHTML = '<tr><th>Pasar</th><th>Entry (baseline)</th><th>Arah</th><th>TP</th><th>SL</th><th>Masa expired</th></tr>';
+  t.innerHTML = '<thead><tr><th>Pasar</th><th>Entry (baseline)</th><th>Arah</th><th>TP</th><th>SL</th><th>Masa expired</th></tr></thead>';
+  const tbody = document.createElement('tbody');
   for (const r of buildRealisasiRows()) {
-    const tr = t.insertRow();
-    tr.innerHTML = `<td>${r.market}</td><td>${fmt(r.base)}</td><td>${r.direction}</td><td>${fmt(r.tp)}</td><td>${fmt(r.sl)}</td><td>${r.expired}</td>`;
+    const tr = document.createElement('tr');
+    const dirClass = r.direction === 'BUY' ? 'buy' : 'sell';
+    tr.innerHTML = `
+      <td><b>${r.market}</b></td>
+      <td>${fmt(r.base)}</td>
+      <td><span class="dir ${dirClass}">${r.direction}</span></td>
+      <td class="pos">${fmt(r.tp)}</td>
+      <td class="neg">${fmt(r.sl)}</td>
+      <td>${r.expired}</td>`;
+    tbody.appendChild(tr);
   }
-  box.append(t);
+  t.appendChild(tbody);
+  box.appendChild(t);
+}
+
+function tickClock() {
+  const clock = el('liveClock');
+  if (!clock) return;
+  const now = new Date();
+  clock.textContent = now.toLocaleTimeString('id-ID', { hour12: false });
+  // keep "sekarang" in cards fresh by re-rendering masa aktif text lightly
+  state.asOf = now.toISOString().slice(0, 10);
 }
 
 function bind() {
@@ -153,4 +204,11 @@ function render() {
 }
 
 bind();
+tickClock();
 render();
+setInterval(() => {
+  tickClock();
+  // refresh badge/cards so "masa aktif ... (sekarang)" and phase stay current
+  renderEventBadge();
+  renderCards();
+}, 1000);
