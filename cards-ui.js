@@ -73,14 +73,22 @@ function renderCards() {
 
 function buildRealisasiRows() {
   // 7 markets: GOLD, BTC, ETH, ANT (from pair snapshot) + SP500, DJIA, NASDAQ (from IPO curves).
+  // Each row: entry (baseline close), direction (BUY if realized > 0 else SELL),
+  // TP (max in window), SL (min in window), expired (window end = H+20 rel IPO).
   const rows = [];
   const idxCols = { SP500: 1, DJIA: 2, NASDAQ: 3 };
   for (const sym of ['GOLD', 'BTC', 'ETH', 'ANT']) {
     const key = sym === 'GOLD' ? 'xyz:GOLD' : (sym === 'ANT' ? 'xyz:ANT' : sym);
-    const closes = (PAIR[key] || []).map(r => r.c);
-    if (closes.length < 2) continue;
-    const base = closes[0], last = closes.at(-1);
-    rows.push({ market: sym, base, last, pct: +(100 * (last / base - 1)).toFixed(2) });
+    const bars = (PAIR[key] || []).map(r => ({ date: new Date(r.t).toISOString().slice(0, 10), c: r.c }));
+    if (bars.length < 2) continue;
+    const base = bars[0].c;
+    const last = bars.at(-1).c;
+    const pct = +(100 * (last / base - 1)).toFixed(2);
+    const values = bars.map(b => b.c);
+    rows.push({ market: sym, base, last, pct,
+      direction: pct > 0 ? 'BUY' : 'SELL',
+      tp: Math.max(...values), sl: Math.min(...values),
+      expired: 'H+20 rel IPO' });
   }
   for (const idx of ['SP500', 'DJIA', 'NASDAQ']) {
     const col = idxCols[idx];
@@ -100,7 +108,9 @@ function buildRealisasiRows() {
     for (const rel of [...byRel.keys()].sort((a, b) => a - b)) {
       if (rel === -10) baseVal = mean(byRel.get(rel));
     }
-    rows.push({ market: idx, base: baseVal, last: baseVal + (cum - 1) * baseVal, pct: +(100 * (cum - 1)).toFixed(2) });
+    rows.push({ market: idx, base: baseVal, last: baseVal + (cum - 1) * baseVal, pct: +(100 * (cum - 1)).toFixed(2),
+      direction: (cum > 1) ? 'BUY' : 'SELL',
+      tp: baseVal + (cum - 1) * baseVal, sl: baseVal, expired: 'H+20 rel IPO' });
   }
   return rows;
 }
@@ -109,10 +119,10 @@ function renderRealisasi() {
   const box = el('realisasi');
   box.innerHTML = '';
   const t = document.createElement('table');
-  t.innerHTML = '<tr><th>Pasar</th><th>Baseline</th><th>Terakhir</th><th>Realisasi %</th></tr>';
+  t.innerHTML = '<tr><th>Pasar</th><th>Entry (baseline)</th><th>Arah</th><th>TP</th><th>SL</th><th>Masa expired</th></tr>';
   for (const r of buildRealisasiRows()) {
     const tr = t.insertRow();
-    tr.innerHTML = `<td>${r.market}</td><td>${fmt(r.base)}</td><td>${fmt(r.last)}</td><td>${r.pct}%</td>`;
+    tr.innerHTML = `<td>${r.market}</td><td>${fmt(r.base)}</td><td>${r.direction}</td><td>${fmt(r.tp)}</td><td>${fmt(r.sl)}</td><td>${r.expired}</td>`;
   }
   box.append(t);
 }
