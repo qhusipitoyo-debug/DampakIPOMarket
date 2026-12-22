@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Market Cards — IPO impact overlay</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#0d1117;color:#e6edf3;padding:16px}
+  .topbar{display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .topbar a{color:#79c0ff;text-decoration:none;margin-right:12px}
+  .card{border:1px solid #30363d;border-radius:8px;padding:12px;margin:8px;min-width:280px;max-width:420px;background:#161b22}
+  .card h3{margin:0 0 8px}
+  .kv{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+  .kv span{color:#8b949e}
+  .hint{color:#8b949e;font-size:12px;margin-top:8px}
+  table{border-collapse:collapse;margin-top:8px}
+  th,td{border:1px solid #30363d;padding:4px 8px;text-align:right}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a href="pair.html">pair.html</a>
+  <a href="macro.html">macro.html</a>
+  <a href="cards.html">cards.html</a>
+</div>
+<h1>Market Cards — pair signals + macro desk + UOBKH IPO event study</h1>
+<div>
+  <label>IPO date (event anchor)<input id="ipoIso" type="date"></label>
+  <label>Study index
+    <select id="index"><option value="NASDAQ">NASDAQ</option><option value="SP500">S&amp;P 500</option><option value="DJIA">DJIA</option><option value="ALL">Composite (ALL)</option></select>
+  </label>
+  <label>Timeframe
+    <select id="tf"><option value="H4">H4</option><option value="H1">H1</option><option value="D1">D1</option><option value="M15">M15</option></select>
+  </label>
+</div>
+<div id="eventBadge" class="hint">loading…</div>
+<h2>Market cards</h2>
+<div id="cards"></div>
+<h2>Realisasi lintas market pada jendela IPO (dari baseline H−10)</h2>
+<div id="realisasi"></div>
+<script type="module" src="./cards-ui.js?v=1"></script>
+</body>
+</html>
