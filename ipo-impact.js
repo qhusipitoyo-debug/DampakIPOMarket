@@ -88,10 +88,10 @@ export function signalWindowText(phaseInfo) {
   return `${phase} · rel H${rel >= 0 ? '+' : ''}${rel} · event window rel -10…+20 (IPO ${ipoIso})${tail} · ${now}`;
 }
 
-// Approximate event-window position from IPO date (trading-day proxy: calendar * 5/7).
+// Approximate event-window position from IPO date (weekday count; exchange holidays are not excluded).
 export function eventPhase(ipoIso, nowIso) {
   const diffDays = (Date.parse(nowIso.slice(0, 10)) - Date.parse(ipoIso.slice(0, 10))) / 86400e3;
-  const rel = Math.round(diffDays * 5 / 7);
+  const rel = weekdays(ipoIso.slice(0, 10), nowIso.slice(0, 10));
   const phase = rel < -10 ? 'OUTSIDE'
     : rel < 0 ? 'PRE_IPO'
     : rel === 0 ? 'DAY_0'

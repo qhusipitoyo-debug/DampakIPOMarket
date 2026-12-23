@@ -1,214 +1,101 @@
-// cards-ui.js — market cards: base pair/macro signals + UOBKH IPO event study overlay.
-import { studyStats, averagePath, eventPhase, eventTilt, marketCard, realizedEventWindow, signalWindowText, EVENT_BETA } from './ipo-impact.js';
-import { IPO_CURVES } from './ipo_impact_data.js';
-import { PAIR } from './pair_snapshot.js';
-import { MACRO } from './macrosnapshot.js';
+// cards-ui.js — sinyal teknikal dari candle terbaru + konteks historis IPO (index).
+import { studyStats, eventPhase, eventTilt } from './ipo-impact.js';
 
-const state = {
-  ipoIso: new Date().toISOString().slice(0, 10),
-  index: 'NASDAQ',
-  tf: 'H4',
-  asOf: new Date().toISOString().slice(0, 10),
-};
-
-// Base signals (placeholders — to be fed by the macro desk / pair desk outputs).
-const BASE = {
-  GOLD: { ok: true, score: -57.7, confidence: 59, action: 'SELL',
-    entry: 3595.00, entryLimit: 3599.03, tp: 3556.29, sl: 3614.36, rr: 2, atr: 38.1,
-    components: { macroBias: -40, trend: -25, rev: 10, news: -20 },
-    projection: { price: 3550, movePct: -1.4 } },
-  BTC: { ok: true, score: -20, confidence: 55, action: 'BUY',
-    entry: 44000, entryLimit: 43900, tp: 45500, sl: 43000, rr: 1.5, atr: 800,
-    components: { macroBias: -10, trend: 20, rev: 0, news: 0 },
-    projection: { price: 44500, movePct: 0.5 } },
-  ETH: { ok: true, score: -10, confidence: 60, action: 'BUY',
-    entry: 1392.5, entryLimit: 1390, tp: 1450, sl: 1330, rr: 1.8, atr: 12,
-    components: { macroBias: 0, trend: 10, rev: 5, news: -5 },
-    projection: { price: 1400, movePct: 0.5 } },
-  ANT: { ok: true, score: -35, confidence: 50, action: 'SELL',
-    entry: 4.2, entryLimit: 4.1, tp: 3.5, sl: 4.9, rr: 1.6, atr: 0.2,
-    components: { macroBias: -20, trend: -10, rev: 0, news: 0 },
-    projection: { price: 4.0, movePct: -0.1 } },
-};
-
-const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const MARKETS = { GOLD: 'xyz:GOLD', BTC: 'BTC', ETH: 'ETH', ANT: 'xyz:ANT' };
+const TF = { M15: ['15m', 9e5], H1: ['1h', 36e5], H4: ['4h', 144e5], D1: ['1d', 864e5] };
+const state = { ipoIso: '', index: 'NASDAQ', tf: 'H4', data: {} };
 const el = (id) => document.getElementById(id);
-const set = (id, text, cls) => { const n = el(id); if (!n) return; n.textContent = text; if (cls != null) n.className = cls; };
-const fmt = (x, d = 2) => Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (x) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signed = (x) => `${x > 0 ? '+' : ''}${x.toFixed(2)}%`;
+const today = () => new Date().toISOString().slice(0, 10);
 
-function phaseInfo() {
-  return eventPhase(state.ipoIso, state.asOf);
+const ema = (xs, n) => xs.reduce((e, x) => e + (2 / (n + 1)) * (x - e), xs[0]);
+
+// Hanya candle yang sudah tutup. Aturan: tren EMA20/EMA50, SL 1.5 ATR, TP 3 ATR.
+export function technicalSignal(candles, tfMs, now = Date.now()) {
+  const k = candles.map(r => ({ t: +r.t, h: +r.h, l: +r.l, c: +r.c })).filter(r => r.t + tfMs <= now);
+  if (k.length < 50) return null;
+  const closes = k.map(r => r.c);
+  const tr = k.slice(1).map((r, i) => Math.max(r.h - r.l, Math.abs(r.h - k[i].c), Math.abs(r.l - k[i].c)));
+  const atr = tr.slice(-14).reduce((a, b) => a + b, 0) / 14;
+  const last = closes.at(-1), fast = ema(closes, 20), slow = ema(closes, 50);
+  const action = fast > slow && last > fast ? 'BUY' : fast < slow && last < fast ? 'SELL' : 'WAIT';
+  const dir = action === 'BUY' ? 1 : -1;
+  const closedAt = k.at(-1).t + tfMs;
+  const stale = now - closedAt > 2 * tfMs;
+  if (action === 'WAIT' || stale || !(atr > 0)) return { action: 'WAIT', last, atr, closedAt, stale };
+  return { action, last, atr, closedAt, stale, entry: last, sl: last - dir * 1.5 * atr, tp: last + dir * 3 * atr, rr: 2 };
 }
 
-function renderEventBadge() {
-  const phase = phaseInfo();
-  const tilt = eventTilt(phase, state.index);
-  const badge = el('eventBadge');
-  if (badge) {
-    badge.innerHTML = `
-      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
-        <div><b>IPO ${phase.ipoIso}</b> · ≈ H${phase.rel >= 0 ? '+' : ''}${phase.rel} (${phase.diffDays >= 0 ? '+' : ''}${phase.diffDays} hari kalender) · <b>${phase.phase}</b></div>
-        <div class="pill" style="padding:4px 10px">tilt risiko <b style="margin-left:6px;color:${tilt.tilt >= 0 ? '#86efac' : '#fda4af'}">${tilt.tilt > 0 ? '+' : ''}${tilt.tilt}</b></div>
-      </div>
-      <div class="muted" style="margin-top:8px">${tilt.note}</div>`;
-  }
-  const mPhase = el('mPhase'); if (mPhase) mPhase.textContent = phase.phase;
-  const mTf = el('mTf'); if (mTf) mTf.textContent = state.tf;
-  const mIndex = el('mIndex'); if (mIndex) mIndex.textContent = state.index;
-  const mMarkets = el('mMarkets'); if (mMarkets) mMarkets.textContent = String(4);
+async function fetchCandles(coin, tf) {
+  const [interval, ms] = TF[tf];
+  const res = await fetch('https://api.hyperliquid.xyz/info', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'candleSnapshot', req: { coin, interval, startTime: Date.now() - 200 * ms, endTime: Date.now() } }),
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+let request = 0;
+async function load() {
+  const id = ++request, tf = state.tf;
+  state.data = {};
+  renderCards();
+  await Promise.all(Object.entries(MARKETS).map(async ([sym, coin]) => {
+    let out;
+    try { out = technicalSignal(await fetchCandles(coin, tf), TF[tf][1]) || { error: 'data kurang' }; }
+    catch (e) { out = { error: e.message }; }
+    if (id !== request) return; // hasil lama diabaikan
+    state.data[sym] = out;
+    renderCards();
+  }));
 }
 
 function renderCards() {
-  const box = el('cards');
-  box.innerHTML = '';
-  for (const symbol of ['GOLD', 'BTC', 'ETH', 'ANT']) {
-    const base = BASE[symbol];
-    const phase = phaseInfo();
-    const tilt = eventTilt(phase, state.index);
-    const card = marketCard({ symbol, base, tilt, gate: { status: 'CLEAR' }, tf: { id: state.tf }, decimals: 2 });
-    const action = (card.action || 'WAIT').toUpperCase();
-    const dirClass = action === 'BUY' ? 'buy' : action === 'SELL' ? 'sell' : 'wait';
-    const conf = Math.max(0, Math.min(100, Number(card.confidence) || 0));
-    const scoreClass = Number(card.score) >= 0 ? 'pos' : 'neg';
-    const c = document.createElement('div');
-    c.className = 'card';
-    c.innerHTML = `
-      <div class="cardHead">
-        <div class="sym">
-          <div class="symIcon">${symbol.slice(0, 3)}</div>
-          <div>
-            <h3>${symbol}</h3>
-            <div class="sub">${state.tf} · event-overlay aktif</div>
-          </div>
-        </div>
-        <span class="badge ${dirClass}">${action}</span>
-      </div>
-
-      <div class="metrics">
-        <div class="metric"><div class="k">Skor</div><div class="v ${scoreClass}">${fmt(card.score)}</div></div>
-        <div class="metric"><div class="k">R:R</div><div class="v">${card.rr}</div></div>
-        <div class="metric"><div class="k">Entry</div><div class="v">${fmt(card.entry)}</div></div>
-        <div class="metric"><div class="k">Entry limit</div><div class="v">${fmt(card.entryLimit)}</div></div>
-      </div>
-
-      <div class="confWrap">
-        <div class="confRow"><span>Confidence</span><b>${conf}%</b></div>
-        <div class="bar"><i style="width:${conf}%"></i></div>
-      </div>
-
-      <div class="kv"><span>TP</span><b class="pos">${fmt(card.tp)}</b></div>
-      <div class="kv"><span>SL</span><b class="neg">${fmt(card.sl)}</b></div>
-      <div class="kv"><span>Masa aktif sinyal</span><b>${signalWindowText(phase)}</b></div>
-      <div class="hint">Driver: makro ${card.components.macroBias} · tren ${card.components.trend} · rev ${card.components.rev} · news ${card.components.news} · IPO-event ${card.tiltScore} (β ${EVENT_BETA[symbol]})</div>`;
-    box.append(c);
-  }
-}
-
-function buildRealisasiRows() {
-  // 7 markets: GOLD, BTC, ETH, ANT (from pair snapshot) + SP500, DJIA, NASDAQ (from IPO curves).
-  // Each row: entry (baseline close), direction (BUY if realized > 0 else SELL),
-  // TP (max in window), SL (min in window), expired (window end = H+20 rel IPO).
-  const rows = [];
-  const idxCols = { SP500: 1, DJIA: 2, NASDAQ: 3 };
-  for (const sym of ['GOLD', 'BTC', 'ETH', 'ANT']) {
-    const key = sym === 'GOLD' ? 'xyz:GOLD' : (sym === 'ANT' ? 'xyz:ANT' : sym);
-    const bars = (PAIR[key] || []).map(r => ({ date: new Date(r.t).toISOString().slice(0, 10), c: r.c }));
-    if (bars.length < 2) continue;
-    const base = bars[0].c;
-    const last = bars.at(-1).c;
-    const pct = +(100 * (last / base - 1)).toFixed(2);
-    const values = bars.map(b => b.c);
-    rows.push({ market: sym, base, last, pct,
-      direction: pct > 0 ? 'BUY' : 'SELL',
-      tp: Math.max(...values), sl: Math.min(...values),
-      expired: 'H+20 rel IPO' });
-  }
-  for (const idx of ['SP500', 'DJIA', 'NASDAQ']) {
-    const col = idxCols[idx];
-    const byRel = new Map();
-    for (const curve of Object.values(IPO_CURVES)) {
-      for (const r of curve) {
-        if (!byRel.has(r[0])) byRel.set(r[0], []);
-        byRel.get(r[0]).push(r[col]);
-      }
+  el('cards').innerHTML = Object.keys(MARKETS).map(sym => {
+    const s = state.data[sym];
+    const action = s?.action || 'WAIT';
+    let body = '<div class="hint">Memuat data…</div>';
+    if (s?.error) body = `<div class="hint">Data tidak tersedia (${s.error}). Sinyal tidak ditampilkan.</div>`;
+    else if (s) {
+      const rows = s.entry ? [['Entry', fmt(s.entry)], ['TP', fmt(s.tp)], ['SL', fmt(s.sl)], ['R:R', s.rr]] : [['Harga terakhir', fmt(s.last)]];
+      body = rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join('')
+        + `<div class="hint">${s.stale ? 'Data basi / pasar tutup. ' : ''}Candle tutup: ${new Date(s.closedAt).toLocaleString('id-ID')} · ATR14 ${fmt(s.atr)}</div>`;
     }
-    let cum = 1;
-    for (const rel of [...byRel.keys()].sort((a, b) => a - b)) {
-      const m = mean(byRel.get(rel));
-      cum *= (1 + m / 100);
-    }
-    let baseVal = null;
-    for (const rel of [...byRel.keys()].sort((a, b) => a - b)) {
-      if (rel === -10) baseVal = mean(byRel.get(rel));
-    }
-    rows.push({ market: idx, base: baseVal, last: baseVal + (cum - 1) * baseVal, pct: +(100 * (cum - 1)).toFixed(2),
-      direction: (cum > 1) ? 'BUY' : 'SELL',
-      tp: baseVal + (cum - 1) * baseVal, sl: baseVal, expired: 'H+20 rel IPO' });
+    return `<div class="card"><div class="cardHead"><div class="sym"><div><h3>${sym}</h3><div class="sub">${state.tf} · Hyperliquid perp</div></div></div>
+      <span class="badge ${action.toLowerCase()}">${s && !s.error ? action : '—'}</span></div>${body}</div>`;
+  }).join('');
+}
+
+function renderContext() {
+  if (!state.ipoIso) {
+    el('eventBadge').textContent = 'Pilih tanggal IPO untuk melihat fase event.';
+    el('mPhase').textContent = '-';
+  } else {
+    const p = eventPhase(state.ipoIso, today());
+    el('eventBadge').textContent = `IPO ${p.ipoIso} · H${p.rel >= 0 ? '+' : ''}${p.rel} (hari kerja) · ${p.phase}. ${eventTilt(p, state.index).note} Konteks saja, tidak mengubah sinyal.`;
+    el('mPhase').textContent = p.phase;
   }
-  // Forex/macro proxies from Yahoo snapshot (DXY, US10Y)
-  for (const [label, sym] of [['DXY (forex)', 'DX-Y.NYB'], ['US10Y (yield)', '^TNX']]) {
-    const series = (MACRO[sym] || []).map(r => ({ t: r.t, c: r.c }));
-    if (series.length < 2) continue;
-    const base = series[0].c, last = series.at(-1).c;
-    const pct = +(100 * (last / base - 1)).toFixed(2);
-    const values = series.map(b => b.c);
-    rows.push({ market: label, base, last, pct, direction: pct > 0 ? 'BUY' : 'SELL',
-      tp: Math.max(...values), sl: Math.min(...values), expired: 'H+20 rel IPO' });
-  }
-  return rows;
+  el('mTf').textContent = state.tf;
+  el('mIndex').textContent = state.index;
+  el('mMarkets').textContent = Object.keys(MARKETS).length;
 }
 
-function renderRealisasi() {
-  const box = el('realisasi');
-  box.innerHTML = '';
-  const t = document.createElement('table');
-  t.innerHTML = '<thead><tr><th>Pasar</th><th>Entry (baseline)</th><th>Arah</th><th>TP</th><th>SL</th><th>Masa expired</th></tr></thead>';
-  const tbody = document.createElement('tbody');
-  for (const r of buildRealisasiRows()) {
-    const tr = document.createElement('tr');
-    const dirClass = r.direction === 'BUY' ? 'buy' : 'sell';
-    tr.innerHTML = `
-      <td><b>${r.market}</b></td>
-      <td>${fmt(r.base)}</td>
-      <td><span class="dir ${dirClass}">${r.direction}</span></td>
-      <td class="pos">${fmt(r.tp)}</td>
-      <td class="neg">${fmt(r.sl)}</td>
-      <td>${r.expired}</td>`;
-    tbody.appendChild(tr);
-  }
-  t.appendChild(tbody);
-  box.appendChild(t);
+function renderHistory() {
+  const rows = ['SP500', 'DJIA', 'NASDAQ'].map(i => {
+    const s = studyStats(i), m = s.milestones.at(-1);
+    return `<tr><td><b>${i}</b></td><td>${signed(m.mean)}</td><td>${signed(m.median)}</td><td>${signed(m.p25)} … ${signed(m.p75)}</td><td>${m.upPct}%</td></tr>`;
+  }).join('');
+  el('realisasi').innerHTML = `<table><thead><tr><th>Index</th><th>Rata-rata</th><th>Median</th><th>P25 … P75</th><th>Event naik</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function tickClock() {
-  const clock = el('liveClock');
-  if (!clock) return;
-  const now = new Date();
-  clock.textContent = now.toLocaleTimeString('id-ID', { hour12: false });
-  // keep "sekarang" in cards fresh by re-rendering masa aktif text lightly
-  state.asOf = now.toISOString().slice(0, 10);
+if (typeof document !== 'undefined') {
+  el('ipoIso').addEventListener('change', e => { state.ipoIso = e.target.value; renderContext(); });
+  el('index').addEventListener('change', e => { state.index = e.target.value; renderContext(); });
+  el('tf').addEventListener('change', e => { state.tf = e.target.value; renderContext(); load(); });
+  const tick = () => { el('liveClock').textContent = new Date().toLocaleTimeString('id-ID', { hour12: false }); };
+  tick(); setInterval(tick, 1000);
+  renderContext(); renderHistory(); load();
+  setInterval(load, 60000);
 }
-
-function bind() {
-  const ipoInput = el('ipoIso');
-  if (ipoInput && !ipoInput.value) ipoInput.value = state.ipoIso;
-  el('ipoIso').addEventListener('change', e => { state.ipoIso = e.target.value || state.ipoIso; render(); });
-  el('index').addEventListener('change', e => { state.index = e.target.value; render(); });
-  el('tf').addEventListener('change', e => { state.tf = e.target.value; render(); });
-}
-
-function render() {
-  renderEventBadge();
-  renderCards();
-  renderRealisasi();
-}
-
-bind();
-tickClock();
-render();
-setInterval(() => {
-  tickClock();
-  // refresh badge/cards so "masa aktif ... (sekarang)" and phase stay current
-  renderEventBadge();
-  renderCards();
-}, 1000);

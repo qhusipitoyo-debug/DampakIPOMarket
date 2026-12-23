@@ -93,7 +93,7 @@
       <div class="logo">IPO</div>
       <div>
         <h1>Market Cards</h1>
-        <p>Pair + macro signals × UOBKH IPO event-study overlay</p>
+        <p>Sinyal teknikal + konteks studi IPO UOBKH</p>
       </div>
     </div>
     <nav class="nav">
@@ -129,9 +129,9 @@
         </label>
       </div>
       <div class="statusline">
-        <span class="pill"><span class="dot"></span>Live monitor aktif</span>
+        <span class="pill"><span class="dot"></span>Data diperbarui tiap 60 detik</span>
         <span class="pill">Waktu sekarang: <b class="clock" id="liveClock">--:--:--</b></span>
-        <span class="pill">Mode: <b id="modeLabel">Event overlay</b></span>
+        <span class="pill">Mode: <b id="modeLabel">Teknikal + konteks IPO</b></span>
       </div>
       <div id="eventBadge" class="eventBadge">loading…</div>
     </div>
@@ -144,28 +144,28 @@
         <div class="metric"><div class="k">Index studi</div><div class="v" id="mIndex">NASDAQ</div></div>
         <div class="metric"><div class="k">Fase event</div><div class="v" id="mPhase">-</div></div>
       </div>
-      <p class="muted" style="margin:6px 0 0;font-size:12px;line-height:1.6">Kartu di bawah menggabungkan sinyal dasar (entry/TP/SL) dengan tilt event-study IPO. Panel realisasi merangkum dampak lintas emas, kripto, forex, dan index.</p>
+      <p class="muted" style="margin:6px 0 0;font-size:12px;line-height:1.6">Sinyal kartu murni teknikal (EMA20/50 + ATR). Studi IPO hanya mencakup index AS, bukan emas atau kripto.</p>
     </div>
   </div>
 
   <div class="sectionHead">
     <div>
       <h2>Market cards</h2>
-      <p>Sinyal per market (dinamis mengikuti anchor IPO, index studi, dan timeframe).</p>
+      <p>Sinyal per market mengikuti timeframe. Aturan ini belum di-backtest.</p>
     </div>
   </div>
   <div id="cards" class="grid"></div>
 
   <div class="sectionHead">
     <div>
-      <h2>Realisasi lintas market pada jendela IPO</h2>
-      <p>Baseline H−10 → kondisi terkini/jendela event, termasuk entry posisi, arah, TP/SL, dan masa expired.</p>
+      <h2>Historis index di sekitar 18 mega IPO</h2>
+      <p>Return kumulatif H−10 → H+20. Ini catatan masa lalu, bukan sinyal.</p>
     </div>
   </div>
   <div class="tableWrap">
     <div id="realisasi"></div>
   </div>
-  <div class="footerNote">* Rekonstruksi best-effort dari data/snapshot yang tersedia. Bukan nasihat keuangan. Untuk API live gunakan <code>node server.mjs</code> secara lokal.</div>
+  <div class="footerNote">Harga dari perp Hyperliquid, bisa berbeda dari harga broker/MT5. Bukan nasihat keuangan.</div>
 </div>
 <script type="module" src="./cards-ui.js"></script>
 </body>
