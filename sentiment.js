@@ -4,7 +4,7 @@ const day = (t) => new Date(t).toISOString().slice(0, 10);
 // IPO terbesar dalam 20 hari lalu s/d 60 hari ke depan.
 export function pickIpo(ipos = [], now = Date.now()) {
   const lo = day(now - 20 * 864e5), hi = day(now + 60 * 864e5);
-  return ipos.filter(i => i.date >= lo && i.date <= hi && i.usd > 0).sort((a, b) => b.usd - a.usd)[0] || null;
+    return ipos.filter(i => i.date >= lo && i.date <= hi && i.usd >= 1e9 && !/acquisition/i.test(i.name)).sort((a, b) => b.usd - a.usd)[0] || null;
 }
 
 const corr = (a, b) => {
