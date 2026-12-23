@@ -1,9 +1,10 @@
 // cards-ui.js — sinyal teknikal dari candle terbaru + konteks historis IPO (index).
 import { studyStats, eventPhase, eventTilt } from './ipo-impact.js';
+import { pickIpo, macroSentiment, newsScore } from './sentiment.js';
 
 const MARKETS = { GOLD: 'xyz:GOLD', BTC: 'BTC', ETH: 'ETH', ANT: 'xyz:ANT' };
 const TF = { M15: ['15m', 9e5], H1: ['1h', 36e5], H4: ['4h', 144e5], D1: ['1d', 864e5] };
-const state = { ipoIso: '', index: 'NASDAQ', tf: 'H4', data: {} };
+const state = { ipoIso: '', index: 'NASDAQ', tf: 'H4', data: {}, daily: {}, feed: null, manual: false };
 const el = (id) => document.getElementById(id);
 const fmt = (x) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (x) => `${x > 0 ? '+' : ''}${x.toFixed(2)}%`;
@@ -49,7 +50,49 @@ async function load() {
     if (id !== request) return; // hasil lama diabaikan
     state.data[sym] = out;
     renderCards();
+    if (state.feed) renderSentiment();
   }));
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+async function loadContext() {
+  try {
+    const r = await fetch('./feed.json?t=' + Date.now());
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    state.feed = await r.json();
+  } catch (e) { state.feed = state.feed || { error: e.message }; }
+  await Promise.all(Object.entries(MARKETS).map(async ([sym, coin]) => {
+    try {
+      const k = await fetchCandles(coin, 'D1');
+      state.daily[sym] = k.filter(r => +r.t + 864e5 <= Date.now()).map(r => [new Date(+r.t).toISOString().slice(0, 10), +r.c]);
+    } catch { delete state.daily[sym]; }
+  }));
+  const ipo = pickIpo(state.feed.ipos);
+  if (!state.manual && ipo) { state.ipoIso = el('ipoIso').value = ipo.date; }
+  renderContext(); renderSentiment();
+}
+
+function renderSentiment() {
+  const f = state.feed;
+  if (!f || f.error) { el('sentiment').textContent = `feed.json tidak tersedia (${f?.error || 'memuat'}). Jalankan workflow di tab Actions.`; return; }
+  const ipo = pickIpo(f.ipos);
+  const age = (Date.now() - Date.parse(f.updated)) / 36e5;
+  const rows = Object.keys(MARKETS).map(sym => {
+    const s = macroSentiment(state.daily[sym] || [], f.macro || {});
+    if (!s) return `<tr><td>${sym}</td><td colspan="3">Data kurang</td></tr>`;
+    const tech = state.data[sym]?.action;
+    const match = tech === 'BUY' && s.label === 'BULLISH' || tech === 'SELL' && s.label === 'BEARISH' ? 'Selaras'
+      : tech === 'BUY' && s.label === 'BEARISH' || tech === 'SELL' && s.label === 'BULLISH' ? 'Berlawanan' : '—';
+    return `<tr><td><b>${sym}</b></td><td>${s.label} (${s.score.toFixed(2)})</td><td>${s.parts.map(p => `${p.name} ${p.effect >= 0 ? '+' : ''}${p.effect.toFixed(2)}`).join(' · ')}</td><td>${match}</td></tr>`;
+  }).join('');
+  const news = Object.entries(f.news || {}).map(([k, list]) => {
+    const n = list.reduce((a, x) => a + newsScore(x.title), 0);
+    return `<details><summary>${k}: nada judul ${n > 0 ? '+' : ''}${n} dari ${list.length} berita</summary>${list.map(x => `<div class="hint"><a href="${/^https:/.test(x.url) ? esc(x.url) : '#'}" target="_blank" rel="noopener">${esc(x.title)}</a></div>`).join('')}</details>`;
+  }).join('');
+  el('sentiment').innerHTML = `<div class="hint">Diperbarui ${new Date(f.updated).toLocaleString('id-ID')}${age > 3 ? ' · DATA BASI' : ''}. IPO terdeteksi: ${ipo ? `<b>${esc(ipo.name)}</b> (${ipo.date}, $${(ipo.usd / 1e9).toFixed(2)} miliar)` : 'tidak ada di kalender'}.${f.errors?.length ? ' Sumber gagal: ' + esc(f.errors.join('; ')) : ''}</div>
+    <div class="tableWrap"><table><thead><tr><th>Pair</th><th>Sentimen makro</th><th>Kontribusi faktor</th><th>vs teknikal</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${news}<div class="hint">Skor = korelasi 60 hari × gerak faktor 5 hari. Nada berita hanya hitungan kata kunci dan tidak masuk skor. Keduanya belum di-backtest.</div>`;
 }
 
 function renderCards() {
@@ -91,11 +134,13 @@ function renderHistory() {
 }
 
 if (typeof document !== 'undefined') {
-  el('ipoIso').addEventListener('change', e => { state.ipoIso = e.target.value; renderContext(); });
+  el('ipoIso').addEventListener('change', e => { state.ipoIso = e.target.value; state.manual = !!e.target.value; renderContext(); });
   el('index').addEventListener('change', e => { state.index = e.target.value; renderContext(); });
   el('tf').addEventListener('change', e => { state.tf = e.target.value; renderContext(); load(); });
   const tick = () => { el('liveClock').textContent = new Date().toLocaleTimeString('id-ID', { hour12: false }); };
   tick(); setInterval(tick, 1000);
   renderContext(); renderHistory(); load();
+  loadContext();
   setInterval(load, 60000);
+  setInterval(loadContext, 600000);
 }
