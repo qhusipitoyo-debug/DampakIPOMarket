@@ -69,8 +69,9 @@ async function loadContext() {
     } catch { delete state.daily[sym]; }
   }));
   const ipo = pickIpo(state.feed.ipos);
-  if (!state.manual && ipo) { state.ipoIso = el('ipoIso').value = ipo.date; }
+    if (!state.manual) { state.ipoIso = el('ipoIso').value = today(); }
   renderContext(); renderSentiment();
+  
 }
 
 function renderSentiment() {
