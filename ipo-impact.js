@@ -32,26 +32,16 @@
   // UTILITAS
   // =========================================================================
 
-  /**
-   * Normalisasi nilai -0 menjadi 0
-   * Perbaikan: mencegah display "-0.00" yang membingungkan
-   */
   function normalizeZero(value) {
     return Object.is(value, -0) ? 0 : value;
   }
 
-  /**
-   * Format angka dengan pembulatan yang aman
-   */
   function formatNumber(value, decimals = CONFIG.DECIMAL_PLACES) {
     const normalized = normalizeZero(Number(value));
     if (isNaN(normalized)) return '0.00';
     return normalized.toFixed(decimals);
   }
 
-  /**
-   * Clamp nilai antara min dan max
-   */
   function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
   }
@@ -60,9 +50,6 @@
   // PERHITUNGAN TEKNIKAL
   // =========================================================================
 
-  /**
-   * Hitung EMA (Exponential Moving Average)
-   */
   function calculateEMA(prices, period) {
     if (!prices || prices.length < period) return null;
 
@@ -76,9 +63,6 @@
     return ema;
   }
 
-  /**
-   * Hitung ATR (Average True Range)
-   */
   function calculateATR(highs, lows, closes, period) {
     if (!highs || !lows || !closes || highs.length < period + 1) return null;
 
@@ -98,10 +82,6 @@
     return trueRanges.slice(-period).reduce((sum, tr) => sum + tr, 0) / period;
   }
 
-  /**
-   * Generate sinyal teknikal berdasarkan EMA20/50 dan ATR
-   * Perbaikan: normalisasi output
-   */
   function generateTechnicalSignal(prices, highs, lows, closes) {
     const ema20 = calculateEMA(closes, CONFIG.EMA_PERIOD);
     const ema50 = calculateEMA(closes, 50);
@@ -135,14 +115,9 @@
   // KONTRIBUSI DXY (perbaikan -0.00)
   // =========================================================================
 
-  /**
-   * Hitung kontribusi DXY terhadap pair
-   * Perbaikan: normalisasi -0.00 menjadi 0.00
-   */
   function calculateDXYContribution(dxyChange, pairType) {
     const normalized = normalizeZero(dxyChange);
 
-    // DXY negatively correlated dengan GOLD dan pair yang berbasis USD
     if (pairType === 'GOLD') {
       return normalizeZero(-normalized * 0.8);
     } else if (pairType === 'INDEX_AS') {
@@ -158,10 +133,6 @@
   // KONTRIBUSI NASDAQ (perbaikan korelasi per pair)
   // =========================================================================
 
-  /**
-   * Hitung kontribusi NASDAQ berdasarkan korelasi spesifik pair
-   * Perbaikan: tidak lagi seragam untuk semua pair
-   */
   function calculateNASDAQContribution(nasdaqChange, ticker) {
     const correlation = NASDAQ_CORRELATION[ticker] || 0.5;
     return normalizeZero(nasdaqChange * correlation);
@@ -171,10 +142,6 @@
   // VALIDASI CAKUPAN BERITA
   // =========================================================================
 
-  /**
-   * Validasi bahwa semua berita sudah terkategori
-   * Perbaikan: pastikan tidak ada berita yang terlewat
-   */
   function validateNewsCoverage(newsItems) {
     if (!newsItems || newsItems.length === 0) {
       return {
@@ -193,89 +160,51 @@
 
     const uncategorized = newsItems.length - categorized.length;
 
-    const result = {
+    return {
       valid: uncategorized === 0,
       total: newsItems.length,
       categorized: categorized.length,
-      uncategorized: uncategorized,
+      uncategorized,
       message: uncategorized === 0
-        ? `Semua ${newsItems.length} berita terkategori`
-        : `${uncategorized} dari ${newsItems.length} berita tidak terkategori`
-    };
-
-    if (!result.valid) {
-      console.warn(`Peringatan: ${result.message}`);
-    }
-
-    return result;
-  }
-
-  /**
-   * Hitung ringkasan sentimen dari berita yang sudah tervalidasi
-   */
-  function calculateNewsSentiment(newsItems) {
-    const validation = validateNewsCoverage(newsItems);
-
-    if (!validation.valid) {
-      console.warn(`Sentimen dihitung dengan peringatan: ${validation.message}`);
-    }
-
-    const ipoNews = newsItems.filter(n => n.category === 'IPO');
-    const makroNews = newsItems.filter(n => n.category === 'MAKRO');
-    const neutralNews = newsItems.filter(n => n.category === 'NETRAL');
-
-    const ipoPositive = ipoNews.filter(n => n.sentiment > 0).length;
-    const makroPositive = makroNews.filter(n => n.sentiment > 0).length;
-
-    return {
-      ipoCount: ipoNews.length,
-      ipoPositive: ipoPositive,
-      ipoLabel: `IPO: nada judul +${ipoPositive} dari ${ipoNews.length} berita`,
-      makroCount: makroNews.length,
-      makroPositive: makroPositive,
-      makroLabel: `Makro: nada judul +${makroPositive} dari ${makroNews.length} berita`,
-      neutralCount: neutralNews.length,
-      validation: validation
+        ? `Semua ${newsItems.length} berita sudah terkategori`
+        : `${uncategorized} dari ${newsItems.length} berita belum terkategori`
     };
   }
 
   // =========================================================================
-  // HITUNGAN DAMPAK KESELURUHAN
+  // HITUNG DAMPAK IPO KE MARKET
   // =========================================================================
 
-  /**
-   * Hitung dampak keseluruhan untuk satu pair
-   */
-  function calculateOverallImpact(pairData) {
-    const {
-      dxyChange,
-      nasdaqChange,
-      ticker,
-      pairType,
-      technicalSignal
-    } = pairData;
+  function calculateIPOImpact(pairs, marketData) {
+    const results = pairs.map(pair => {
+      const techSignal = generateTechnicalSignal(
+        pair.prices || [],
+        pair.highs || [],
+        pair.lows || [],
+        pair.closes || []
+      );
 
-    const dxyContribution = calculateDXYContribution(dxyChange, pairType);
-    const nasdaqContribution = calculateNASDAQContribution(nasdaqChange, ticker);
-    const technicalScore = technicalSignal.signal === 'BUY'
-      ? technicalSignal.confidence
-      : technicalSignal.signal === 'SELL'
-        ? -technicalSignal.confidence
-        : 0;
+      const dxyContribution = calculateDXYContribution(
+        marketData.dxy?.change || 0,
+        pair.type
+      );
 
-    const overallScore = normalizeZero(
-      dxyContribution + nasdaqContribution + (technicalScore * 0.5)
-    );
+      const nasdaqContribution = calculateNASDAQContribution(
+        marketData.nasdaq?.change || 0,
+        pair.ticker
+      );
 
-    return {
-      ticker,
-      dxyContribution,
-      nasdaqContribution,
-      technicalScore: normalizeZero(technicalScore),
-      overallScore,
-      signal: overallScore > 10 ? 'BUY' : overallScore < -10 ? 'SELL' : 'NETRAL',
-      confidence: normalizeZero(Math.abs(overallScore))
-    };
+      return {
+        ticker: pair.ticker,
+        name: pair.name,
+        type: pair.type,
+        technical: techSignal,
+        dxyContribution: normalizeZero(dxyContribution),
+        nasdaqContribution: normalizeZero(nasdaqContribution)
+      };
+    });
+
+    return results;
   }
 
   // =========================================================================
@@ -287,14 +216,14 @@
     NASDAQ_CORRELATION,
     normalizeZero,
     formatNumber,
+    clamp,
     calculateEMA,
     calculateATR,
     generateTechnicalSignal,
     calculateDXYContribution,
     calculateNASDAQContribution,
     validateNewsCoverage,
-    calculateNewsSentiment,
-    calculateOverallImpact
+    calculateIPOImpact
   };
 
 })();
