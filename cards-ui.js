@@ -1,6 +1,6 @@
-// cards-ui.js - Market Cards UI dengan perbaikan lengkap
-// Perbaikan: timezone label, DATA BASI indicator, DXY -0.00 bug,
-// disclaimer non-indeks AS, korelasi NASDAQ per pair
+// cards-ui.js - Market Cards UI: tema dinamis + angka bergerak
+// Perbaikan: timezone label, DATA BASI, DXY -0.00, disclaimer non-indeks AS,
+// korelasi NASDAQ per pair, animasi angka bergerak
 
 (function () {
   'use strict';
@@ -10,9 +10,9 @@
   // =========================================================================
   const CONFIG = {
     REFRESH_INTERVAL: 60000,       // 60 detik
-    STALE_THRESHOLD: 300000,       // 5 menit tanpa update = basi
+    STALE_THRESHOLD: 300000,       // 5 menit = basi
     DECIMAL_PLACES: 2,
-    MAX_HEADLINE_COUNT: 8
+    THEME_ROTATE_INTERVAL: 30000   // Ganti tema tiap 30 detik (auto)
   };
 
   // =========================================================================
@@ -29,283 +29,456 @@
     'RUT': 0.70
   };
 
-  // Pair yang termasuk indeks AS (untuk disclaimer)
   const US_INDEX_TICKERS = ['SPX', 'NDX', 'DJI', 'RUT'];
+
+  // =========================================================================
+  // DATA PAIR (default, bisa dioverride dari API)
+  // =========================================================================
+  const DEFAULT_PAIRS = [
+    { ticker: 'SPX', name: 'S&P 500', price: 6092.18, change: 0.45, signal: 'BUY' },
+    { ticker: 'NDX', name: 'NASDAQ 100', price: 21850.50, change: 0.72, signal: 'BUY' },
+    { ticker: 'DJI', name: 'Dow Jones', price: 43280.00, change: 0.28, signal: 'HOLD' },
+    { ticker: 'RUT', name: 'Russell 2000', price: 2280.45, change: -0.15, signal: 'SELL' },
+    { ticker: 'GOLD', name: 'Gold (XAU)', price: 2645.30, change: 0.32, signal: 'BUY' },
+    { ticker: 'BTC', name: 'Bitcoin', price: 104250.00, change: 1.25, signal: 'BUY' },
+    { ticker: 'ETH', name: 'Ethereum', price: 3850.00, change: 0.88, signal: 'BUY' },
+    { ticker: 'ANT', name: 'Antam Gold', price: 1520000, change: -0.05, signal: 'HOLD' }
+  ];
+
+  // =========================================================================
+  // STATE
+  // =========================================================================
+  let state = {
+    pairs: JSON.parse(JSON.stringify(DEFAULT_PAIRS)),
+    lastUpdate: new Date(),
+    dxyChange: 0.00,
+    nasdaqSignal: 0.5,
+    sentiment: {},
+    history: {} // riwayat untuk sparkline
+  };
+
+  // Inisialisasi history
+  state.pairs.forEach(p => {
+    state.history[p.ticker] = Array.from({ length: 20 }, () => p.price + (Math.random() - 0.5) * p.price * 0.002);
+  });
 
   // =========================================================================
   // UTILITAS
   // =========================================================================
 
-  /**
-   * Format waktu dengan label timezone eksplisit
-   */
   function formatTime(date) {
     const opts = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
     const timeStr = date.toLocaleTimeString('id-ID', opts);
     const offset = -date.getTimezoneOffset() / 60;
-    const tzLabel = `UTC${offset >= 0 ? '+' : ''}${offset}`;
-    return `${timeStr} (${tzLabel})`;
+    const tzLabel = 'UTC' + (offset >= 0 ? '+' : '') + offset;
+    return timeStr + ' (' + tzLabel + ')';
   }
 
-  /**
-   * Format tanggal untuk display
-   */
   function formatDate(date) {
     return date.toLocaleDateString('id-ID', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
     });
   }
 
-  /**
-   * Normalisasi nilai -0 menjadi 0
-   */
   function normalizeZero(value) {
     return Object.is(value, -0) ? 0 : value;
   }
 
-  /**
-   * Format angka dengan pembulatan yang aman
-   */
-  function formatNumber(value, decimals = CONFIG.DECIMAL_PLACES) {
+  function formatNumber(value, decimals) {
+    decimals = decimals !== undefined ? decimals : CONFIG.DECIMAL_PLACES;
     const normalized = normalizeZero(Number(value));
     if (isNaN(normalized)) return '0.00';
     return normalized.toFixed(decimals);
   }
 
-  /**
-   * Cek apakah data sudah basi
-   */
+  function formatPrice(value) {
+    const normalized = normalizeZero(Number(value));
+    if (isNaN(normalized)) return '0.00';
+    if (normalized >= 1000000) return normalized.toLocaleString('id-ID', { maximumFractionDigits: 0 });
+    if (normalized >= 1000) return normalized.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return normalized.toFixed(2);
+  }
+
   function isDataStale(lastUpdate) {
     if (!lastUpdate) return true;
     return (Date.now() - lastUpdate.getTime()) > CONFIG.STALE_THRESHOLD;
   }
 
   // =========================================================================
-  // RENDER: STATUS DATA
+  // TEMA DINAMIS
   // =========================================================================
 
-  function renderDataStatus(container, lastUpdate) {
-    if (!container) return;
+  const THEMES = ['indigo', 'ocean', 'sunset', 'forest'];
+  let currentThemeIndex = 0;
+  let autoTheme = true;
 
-    const stale = isDataStale(lastUpdate);
+  function setTheme(themeName) {
+    document.documentElement.setAttribute('data-theme', themeName);
+    document.querySelectorAll('.theme-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-theme') === themeName);
+    });
+    currentThemeIndex = THEMES.indexOf(themeName);
+  }
+
+  function rotateTheme() {
+    if (!autoTheme) return;
+    currentThemeIndex = (currentThemeIndex + 1) % THEMES.length;
+    document.body.classList.add('theme-transitioning');
+    setTheme(THEMES[currentThemeIndex]);
+    setTimeout(function () {
+      document.body.classList.remove('theme-transitioning');
+    }, 600);
+  }
+
+  // Event listener tombol tema manual
+  function initThemeSwitcher() {
+    document.querySelectorAll('.theme-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        autoTheme = false;
+        var theme = btn.getAttribute('data-theme');
+        document.body.classList.add('theme-transitioning');
+        setTheme(theme);
+        setTimeout(function () {
+          document.body.classList.remove('theme-transitioning');
+        }, 600);
+      });
+    });
+  }
+
+  // Auto rotate tema
+  setInterval(rotateTheme, CONFIG.THEME_ROTATE_INTERVAL);
+
+  // =========================================================================
+  // ANIMASI ANGKA BERGERAK
+  // =========================================================================
+
+  function animateValue(element, start, end, duration) {
+    var startTime = null;
+    var range = end - start;
+
+    function step(timestamp) {
+      if (!startTime) startTime = timestamp;
+      var progress = Math.min((timestamp - startTime) / duration, 1);
+      // Easing: ease-out cubic
+      var eased = 1 - Math.pow(1 - progress, 3);
+      var current = start + range * eased;
+      element.textContent = formatNumber(current);
+
+      if (progress < 1) {
+        requestAnimationFrame(step);
+      }
+    }
+
+    requestAnimationFrame(step);
+  }
+
+  function animatePrice(element, start, end, duration) {
+    var startTime = null;
+    var range = end - start;
+
+    function step(timestamp) {
+      if (!startTime) startTime = timestamp;
+      var progress = Math.min((timestamp - startTime) / duration, 1);
+      var eased = 1 - Math.pow(1 - progress, 3);
+      var current = start + range * eased;
+      element.textContent = formatPrice(current);
+
+      if (progress < 1) {
+        requestAnimationFrame(step);
+      }
+    }
+
+    requestAnimationFrame(step);
+  }
+
+  function flashDirection(element, oldVal, newVal) {
+    element.classList.remove('animate-up', 'animate-down');
+    void element.offsetWidth; // Force reflow
+
+    if (newVal > oldVal) {
+      element.classList.add('animate-up');
+    } else if (newVal < oldVal) {
+      element.classList.add('animate-down');
+    }
+
+    setTimeout(function () {
+      element.classList.remove('animate-up', 'animate-down');
+    }, 600);
+  }
+
+  // =========================================================================
+  // SPARKLINE (Mini Chart)
+  // =========================================================================
+
+  function drawSparkline(canvas, data, color) {
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width = canvas.offsetWidth * 2;
+    var h = canvas.height = canvas.offsetHeight * 2;
+
+    ctx.clearRect(0, 0, w, h);
+
+    if (data.length < 2) return;
+
+    var min = Math.min.apply(null, data);
+    var max = Math.max.apply(null, data);
+    var range = max - min || 1;
+
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+
+    for (var i = 0; i < data.length; i++) {
+      var x = (i / (data.length - 1)) * w;
+      var y = h - ((data[i] - min) / range) * h * 0.8 - h * 0.1;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+
+    ctx.stroke();
+
+    // Fill gradient
+    var gradient = ctx.createLinearGradient(0, 0, 0, h);
+    gradient.addColorStop(0, color.replace(')', ', 0.3)').replace('rgb', 'rgba'));
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fillStyle = gradient;
+    ctx.fill();
+  }
+
+  // =========================================================================
+  // RENDER: STATUS BAR
+  // =========================================================================
+
+  function renderTimeDisplay() {
+    var el = document.getElementById('timeDisplay');
+    if (!el) return;
+    var now = new Date();
+    el.textContent = 'Waktu: ' + formatTime(now) + ' | ' + formatDate(now);
+  }
+
+  function renderDataStatus() {
+    var el = document.getElementById('dataStatus');
+    if (!el) return;
+
+    var stale = isDataStale(state.lastUpdate);
 
     if (stale) {
-      const lastValid = lastUpdate ? formatTime(lastUpdate) : 'tidak diketahui';
-      container.innerHTML = `
-        <span style="
-          color: #856404;
-          font-weight: bold;
-          background: #fff3cd;
-          padding: 4px 10px;
-          border-radius: 4px;
-          border: 1px solid #ffc107;
-          font-size: 0.85em;
-          display: inline-block;
-        ">
-          DATA BASI (terakhir valid: ${lastValid})
-        </span>
-      `;
+      el.className = 'data-status stale';
+      el.textContent = 'DATA BASI (>' + (CONFIG.STALE_THRESHOLD / 60000) + ' menit)';
     } else {
-      const updateTime = lastUpdate ? formatTime(lastUpdate) : '-';
-      container.innerHTML = `
-        <span style="
-          color: #155724;
-          background: #d4edda;
-          padding: 4px 10px;
-          border-radius: 4px;
-          border: 1px solid #28a745;
-          font-size: 0.85em;
-          display: inline-block;
-        ">
-          DATA REAL-TIME (${updateTime})
-        </span>
-      `;
+      el.className = 'data-status live';
+      el.textContent = 'DATA REAL-TIME (' + formatTime(state.lastUpdate) + ')';
     }
   }
 
   // =========================================================================
-  // RENDER: SENTIMEN PER PAIR
+  // RENDER: KARTU MARKET
   // =========================================================================
 
-  function renderSentimentRow(pair) {
-    const isIndexAS = US_INDEX_TICKERS.includes(pair.ticker);
-    const disclaimer = !isIndexAS
-      ? ' <small style="color:#888; font-style:italic;">(studi IPO hanya untuk indeks AS)</small>'
-      : '';
-
-    const sentimentClass = pair.sentiment > 0
-      ? 'sentiment-positive'
-      : pair.sentiment < 0
-        ? 'sentiment-negative'
-        : 'sentiment-neutral';
-
-    const sentimentLabel = pair.sentiment > 0
-      ? 'Bullish'
-      : pair.sentiment < 0
-        ? 'Bearish'
-        : 'Netral';
-
-    return `
-      <tr class="${sentimentClass}">
-        <td>${pair.name}${disclaimer}</td>
-        <td>${sentimentLabel}</td>
-        <td>${formatNumber(pair.sentiment)}</td>
-        <td>${pair.signal || '-'}</td>
-      </tr>
-    `;
+  function getSentimentClass(sentiment) {
+    if (sentiment > 0.1) return 'bullish';
+    if (sentiment < -0.1) return 'bearish';
+    return 'neutral';
   }
 
-  function renderSentimentTable(container, pairs) {
-    if (!container) return;
-
-    const header = `
-      <thead>
-        <tr>
-          <th>Pair</th>
-          <th>Sentimen</th>
-          <th>Skor</th>
-          <th>Sinyal</th>
-        </tr>
-      </thead>
-    `;
-
-    const body = pairs.map(renderSentimentRow).join('');
-
-    container.innerHTML = `
-      <table class="sentiment-table" style="width:100%; border-collapse:collapse;">
-        ${header}
-        <tbody>${body}</tbody>
-      </table>
-    `;
+  function getSentimentLabel(sentiment) {
+    if (sentiment > 0.1) return 'BULLISH';
+    if (sentiment < -0.1) return 'BEARISH';
+    return 'NETRAL';
   }
 
-  // =========================================================================
-  // RENDER: KONTRIBUSI DXY
-  // =========================================================================
+  function createCardHTML(pair) {
+    var sentiment = state.sentiment[pair.ticker] || 0;
+    var sentimentClass = getSentimentClass(sentiment);
+    var sentimentLabel = getSentimentLabel(sentiment);
+    var isIndexAS = US_INDEX_TICKERS.indexOf(pair.ticker) !== -1;
 
-  function renderDXYContribution(container, dxyData) {
-    if (!container) return;
+    var disclaimerHTML = '';
+    if (!isIndexAS) {
+      disclaimerHTML = '<div style="font-size:0.7em; color:var(--text-secondary); font-style:italic; margin-top:4px;">*Non-indeks AS: sinyal teknikal saja</div>';
+    }
 
-    const dxyChange = normalizeZero(dxyData.change || 0);
-    const dxyDisplay = formatNumber(dxyChange);
-    const dxyDirection = dxyChange > 0 ? '+' : '';
+    var nasdaqCorr = NASDAQ_CORRELATION[pair.ticker] || 0.5;
+    var nasdaqContrib = normalizeZero(state.nasdaqSignal * nasdaqCorr);
 
-    container.innerHTML = `
-      <div class="dxy-status" style="padding:8px; margin:4px 0; background:#f8f9fa; border-radius:4px;">
-        <strong>DXY:</strong>
-        <span style="color:${dxyChange > 0 ? '#dc3545' : dxyChange < 0 ? '#28a745' : '#6c757d'};">
-          ${dxyDirection}${dxyDisplay}%
-        </span>
-        <small style="color:#6c757d; margin-left:8px;">
-          (kontribusi ke sinyal teknikal)
-        </small>
-      </div>
-    `;
+    return (
+      '<div class="market-card" data-ticker="' + pair.ticker + '">' +
+        '<div class="card-header">' +
+          '<span class="pair-name">' + pair.name + '</span>' +
+          '<span class="sentiment-badge ' + sentimentClass + '">' + sentimentLabel + '</span>' +
+        '</div>' +
+        '<div class="card-values">' +
+          '<div class="value-item">' +
+            '<div class="label">Harga</div>' +
+            '<div class="number" id="price-' + pair.ticker + '">' + formatPrice(pair.price) + '</div>' +
+          '</div>' +
+          '<div class="value-item">' +
+            '<div class="label">Perubahan %</div>' +
+            '<div class="number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral') + '" id="change-' + pair.ticker + '">' +
+              (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%' +
+            '</div>' +
+          '</div>' +
+          '<div class="value-item">' +
+            '<div class="label">NASDAQ Korelasi</div>' +
+            '<div class="number neutral">' + (nasdaqCorr * 100).toFixed(0) + '%' + '</div>' +
+          '</div>' +
+          '<div class="value-item">' +
+            '<div class="label">Kontribusi</div>' +
+            '<div class="number neutral" id="contrib-' + pair.ticker + '">' + formatNumber(nasdaqContrib) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="sparkline-container">' +
+          '<canvas id="spark-' + pair.ticker + '"></canvas>' +
+        '</div>' +
+        '<div class="signal-bar">' +
+          '<span class="signal-label">Sinyal EMA20/50 + ATR</span>' +
+          '<span class="signal-value" style="color:' +
+            (pair.signal === 'BUY' ? 'var(--positive)' : pair.signal === 'SELL' ? 'var(--negative)' : 'var(--neutral)') +
+          ';">' + pair.signal + '</span>' +
+        '</div>' +
+        disclaimerHTML +
+      '</div>'
+    );
   }
 
-  // =========================================================================
-  // RENDER: KONTRIBUSI NASDAQ (per pair, dengan bobot korelasi)
-  // =========================================================================
+  function renderCards() {
+    var grid = document.getElementById('cardsGrid');
+    if (!grid) return;
 
-  function calculateNASDAQContribution(nasdaqSignal, ticker) {
-    const correlation = NASDAQ_CORRELATION[ticker] || 0.5;
-    return normalizeZero(nasdaqSignal * correlation);
-  }
+    var html = state.pairs.map(createCardHTML).join('');
+    grid.innerHTML = html;
 
-  function renderNASDAQContributions(container, nasdaqSignal, pairs) {
-    if (!container) return;
-
-    const rows = pairs.map(pair => {
-      const contribution = calculateNASDAQContribution(nasdaqSignal, pair.ticker);
-      const correlation = NASDAQ_CORRELATION[pair.ticker] || 0.5;
-
-      return `
-        <tr>
-          <td>${pair.name}</td>
-          <td>${(correlation * 100).toFixed(0)}%</td>
-          <td>${formatNumber(contribution)}</td>
-        </tr>
-      `;
-    }).join('');
-
-    container.innerHTML = `
-      <table class="nasdaq-table" style="width:100%; border-collapse:collapse;">
-        <thead>
-          <tr>
-            <th>Pair</th>
-            <th>Korelasi</th>
-            <th>Kontribusi</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
-    `;
+    // Render sparklines
+    state.pairs.forEach(function (pair) {
+      var canvas = document.getElementById('spark-' + pair.ticker);
+      if (canvas) {
+        var data = state.history[pair.ticker] || [];
+        var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+        drawSparkline(canvas, data, color);
+      }
+    });
   }
 
   // =========================================================================
-  // RENDER: HEADER WAKTU
+  // UPDATE ANGKA BERGERAK (tanpa render ulang DOM)
   // =========================================================================
 
-  function renderTimeHeader(container) {
-    if (!container) return;
+  function updateValuesAnimated() {
+    state.pairs.forEach(function (pair) {
+      var priceEl = document.getElementById('price-' + pair.ticker);
+      var changeEl = document.getElementById('change-' + pair.ticker);
+      var contribEl = document.getElementById('contrib-' + pair.ticker);
 
-    const now = new Date();
-    const timeStr = formatTime(now);
-    const dateStr = formatDate(now);
+      if (priceEl) {
+        var oldPrice = parseFloat(priceEl.textContent.replace(/,/g, '')) || pair.price;
+        flashDirection(priceEl, oldPrice, pair.price);
+        animatePrice(priceEl, oldPrice, pair.price, 800);
+      }
 
-    container.innerHTML = `
-      <div class="time-header" style="padding:10px; background:#f0f0f0; border-radius:6px; margin-bottom:10px;">
-        <div style="font-size:1.1em; font-weight:bold;">${timeStr}</div>
-        <div style="font-size:0.9em; color:#666;">${dateStr}</div>
-      </div>
-    `;
+      if (changeEl) {
+        var oldChange = parseFloat(changeEl.textContent) || pair.change;
+        var newChangeText = (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%';
+        flashDirection(changeEl, oldChange, pair.change);
+
+        setTimeout(function () {
+          changeEl.textContent = newChangeText;
+          changeEl.className = 'number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral');
+        }, 400);
+      }
+
+      if (contribEl) {
+        var nasdaqCorr = NASDAQ_CORRELATION[pair.ticker] || 0.5;
+        var newContrib = normalizeZero(state.nasdaqSignal * nasdaqCorr);
+        contribEl.textContent = formatNumber(newContrib);
+      }
+
+      // Update sparkline history
+      if (!state.history[pair.ticker]) state.history[pair.ticker] = [];
+      state.history[pair.ticker].push(pair.price);
+      if (state.history[pair.ticker].length > 20) {
+        state.history[pair.ticker].shift();
+      }
+
+      // Redraw sparkline
+      var canvas = document.getElementById('spark-' + pair.ticker);
+      if (canvas) {
+        var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+        drawSparkline(canvas, state.history[pair.ticker], color);
+      }
+    });
   }
 
   // =========================================================================
-  // AUTO REFRESH
+  // SIMULASI DATA (ganti dengan API call asli)
   // =========================================================================
 
-  let refreshTimer = null;
+  function simulateDataUpdate() {
+    state.pairs.forEach(function (pair) {
+      var volatility = pair.price * 0.001; // 0.1% random move
+      var move = (Math.random() - 0.48) * volatility; // Slight bias up
+      pair.price = normalizeZero(pair.price + move);
+      pair.change = normalizeZero(pair.change + (Math.random() - 0.5) * 0.1);
+    });
 
-  function startAutoRefresh(callback) {
-    if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = setInterval(() => {
-      if (typeof callback === 'function') callback();
+    // Update DXY
+    state.dxyChange = normalizeZero(state.dxyChange + (Math.random() - 0.5) * 0.05);
+
+    // Update NASDAQ signal
+    state.nasdaqSignal = normalizeZero(
+      Math.max(-1, Math.min(1, state.nasdaqSignal + (Math.random() - 0.5) * 0.1))
+    );
+
+    state.lastUpdate = new Date();
+  }
+
+  // =========================================================================
+  // MAIN LOOP
+  // =========================================================================
+
+  function tick() {
+    simulateDataUpdate();
+    updateValuesAnimated();
+    renderTimeDisplay();
+    renderDataStatus();
+  }
+
+  // =========================================================================
+  // INIT
+  // =========================================================================
+
+  function init() {
+    console.log('[cards-ui.js] Init - Market Cards + Tema Dinamis');
+
+    // Init theme switcher
+    initThemeSwitcher();
+
+    // Render awal
+    renderCards();
+    renderTimeDisplay();
+    renderDataStatus();
+
+    // Update angka tiap 3 detik (animasi)
+    setInterval(tick, 3000);
+
+    // Full refresh tiap 60 detik
+    setInterval(function () {
+      renderCards();
+      renderTimeDisplay();
+      renderDataStatus();
     }, CONFIG.REFRESH_INTERVAL);
+
+    console.log('[cards-ui.js] Ready. Refresh: ' + CONFIG.REFRESH_INTERVAL + 'ms');
   }
 
-  function stopAutoRefresh() {
-    if (refreshTimer) {
-      clearInterval(refreshTimer);
-      refreshTimer = null;
-    }
+  // Jalankan
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
   }
-
-  // =========================================================================
-  // EKSPOR KE GLOBAL SCOPE
-  // =========================================================================
-
-  window.CardsUI = {
-    CONFIG,
-    NASDAQ_CORRELATION,
-    US_INDEX_TICKERS,
-    formatTime,
-    formatDate,
-    normalizeZero,
-    formatNumber,
-    isDataStale,
-    renderDataStatus,
-    renderSentimentRow,
-    renderSentimentTable,
-    renderDXYContribution,
-    calculateNASDAQContribution,
-    renderNASDAQContributions,
-    renderTimeHeader,
-    startAutoRefresh,
-    stopAutoRefresh
-  };
 
 })();
