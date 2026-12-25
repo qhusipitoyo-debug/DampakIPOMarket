@@ -1,5 +1,5 @@
 // sentiment.js - Analisis Sentimen Berita dengan perbaikan lengkap
-// Perbaikan: validasi cakupan berita, kategorisasi konsisten, normalisasi skor
+// Perbaikan: validateNewsCoverage(), kategorisasi berita, skor sentimen
 
 (function () {
   'use strict';
@@ -8,30 +8,54 @@
   // KONFIGURASI
   // =========================================================================
   const CONFIG = {
-    MAX_NEWS_COUNT: 8,
     DECIMAL_PLACES: 2,
-    KEYWORDS: {
-      IPO: ['IPO', 'initial public offering', 'listing', 'go public', 'underwriting'],
-      MAKRO: ['DXY', 'NASDAQ', 'S&P', 'Fed', 'suku bunga', 'inflasi', 'GDP', 'The Fed'],
-      BULLISH: ['naik', 'bullish', 'positif', 'rally', 'melonjak', 'kuat', 'optimis'],
-      BEARISH: ['turun', 'bearish', 'negatif', 'jatuh', 'melemah', 'pesimis', 'resesi']
+    MAX_HEADLINE_COUNT: 8,
+    SENTIMENT_SCALE: {
+      BULLISH: 1,
+      BEARISH: -1,
+      NEUTRAL: 0
     }
+  };
+
+  // =========================================================================
+  // KATA KUNCI UNTUK KATEGORISASI
+  // =========================================================================
+  const KEYWORDS = {
+    IPO: [
+      'ipo', 'listing', 'public offering', 'initial public',
+      'anthropic', 'spacex', 'pre-ipo', 'prospektus'
+    ],
+    MAKRO: [
+      'fed', 'the fed', 'interest rate', 'suku bunga', 'inflasi',
+      'gdp', 'pengangguran', 'unemployment', 'cpi', 'ppi',
+      'quantitative easing', 'tapering', 'bank sentral'
+    ]
+  };
+
+  // =========================================================================
+  // KATA KUNCI UNTUK SKOR SENTIMEN
+  // =========================================================================
+  const SENTIMENT_KEYWORDS = {
+    positive: [
+      'bullish', 'naik', 'rise', 'gain', 'profit', 'positif',
+      'optimis', 'recovery', 'pemulihan', 'pertumbuhan', 'growth',
+      'breakout', ' rally', 'melonjak', 'meningkat', 'kuat', 'strong'
+    ],
+    negative: [
+      'bearish', 'turun', 'fall', 'drop', 'loss', 'negatif',
+      'pesimis', 'resesi', 'recession', 'koreksi', 'correction',
+      ' crash', 'jatuh', 'melemah', 'lemah', 'weak', 'penurunan'
+    ]
   };
 
   // =========================================================================
   // UTILITAS
   // =========================================================================
 
-  /**
-   * Normalisasi nilai -0 menjadi 0
-   */
   function normalizeZero(value) {
     return Object.is(value, -0) ? 0 : value;
   }
 
-  /**
-   * Format angka dengan pembulatan yang aman
-   */
   function formatNumber(value, decimals = CONFIG.DECIMAL_PLACES) {
     const normalized = normalizeZero(Number(value));
     if (isNaN(normalized)) return '0.00';
@@ -43,58 +67,79 @@
   // =========================================================================
 
   /**
-   * Kategorikan satu berita berdasarkan keywords
-   * Perbaikan: setiap berita pasti mendapat kategori (IPO, MAKRO, atau NETRAL)
+   * Kategorikan berita berdasarkan keyword
    */
-  function categorizeNews(newsItem) {
-    if (!newsItem || !newsItem.title) {
-      return { ...newsItem, category: 'NETRAL', sentiment: 0 };
+  function categorizeNews(headline) {
+    if (!headline || typeof headline !== 'string') return 'NETRAL';
+
+    const lowerHeadline = headline.toLowerCase();
+
+    for (const keyword of KEYWORDS.IPO) {
+      if (lowerHeadline.includes(keyword)) return 'IPO';
     }
 
-    const titleLower = newsItem.title.toLowerCase();
+    for (const keyword of KEYWORDS.MAKRO) {
+      if (lowerHeadline.includes(keyword)) return 'MAKRO';
+    }
 
-    // Cek kategori IPO
-    const isIPO = CONFIG.KEYWORDS.IPO.some(keyword =>
-      titleLower.includes(keyword.toLowerCase())
-    );
+    return 'NETRAL';
+  }
 
-    // Cek kategori Makro
-    const isMakro = CONFIG.KEYWORDS.MAKRO.some(keyword =>
-      titleLower.includes(keyword.toLowerCase())
-    );
+  /**
+   * Hitung skor sentimen berdasarkan keyword
+   * Range: -1 (bearish) sampai +1 (bullish)
+   */
+  function calculateSentimentScore(headline) {
+    if (!headline || typeof headline !== 'string') return 0;
 
-    let category = 'NETRAL';
-    if (isIPO) category = 'IPO';
-    else if (isMakro) category = 'MAKRO';
+    const lowerHeadline = headline.toLowerCase();
+    let score = 0;
+    let matches = 0;
 
-    // Hitung sentimen
-    let sentiment = 0;
+    for (const keyword of SENTIMENT_KEYWORDS.positive) {
+      if (lowerHeadline.includes(keyword.trim())) {
+        score += 1;
+        matches++;
+      }
+    }
 
-    const isBullish = CONFIG.KEYWORDS.BULLISH.some(keyword =>
-      titleLower.includes(keyword.toLowerCase())
-    );
-    const isBearish = CONFIG.KEYWORDS.BEARISH.some(keyword =>
-      titleLower.includes(keyword.toLowerCase())
-    );
+    for (const keyword of SENTIMENT_KEYWORDS.negative) {
+      if (lowerHeadline.includes(keyword.trim())) {
+        score -= 1;
+        matches++;
+      }
+    }
 
-    if (isBullish && !isBearish) sentiment = 1;
-    else if (isBearish && !isBullish) sentiment = -1;
+    if (matches === 0) return 0;
 
+    // Normalisasi ke range -1 sampai +1
+    return normalizeZero(score / matches);
+  }
+
+  /**
+   * Proses satu item berita
+   */
+  function processNewsItem(newsItem) {
+    const headline = newsItem.headline || newsItem.title || '';
+    
     return {
       ...newsItem,
-      category,
-      sentiment: normalizeZero(sentiment)
+      headline,
+      category: categorizeNews(headline),
+      sentiment: calculateSentimentScore(headline),
+      processed: true
     };
   }
 
   /**
-   * Kategorikan seluruh daftar berita
-   * Perbaikan: pastikan semua berita terkategori
+   * Proses array berita
    */
-  function categorizeAllNews(newsItems) {
-    if (!newsItems || !Array.isArray(newsItems)) return [];
+  function processNewsArray(newsItems) {
+    if (!Array.isArray(newsItems)) return [];
 
-    return newsItems.map(item => categorizeNews(item));
+    return newsItems
+      .map(processNewsItem)
+      .slice(0, CONFIG.MAX_HEADLINE_COUNT);
   }
 
   // =========================================================================
@@ -102,8 +147,8 @@
   // =========================================================================
 
   /**
-   * Validasi bahwa semua berita sudah terkategori dengan benar
-   * Perbaikan: deteksi berita yang belum terkategori
+   * Validasi bahwa semua berita sudah terkategori
+   * Fungsi ini sama dengan di ipo-impact.js tapi bisa dipanggil terpisah
    */
   function validateNewsCoverage(newsItems) {
     if (!newsItems || newsItems.length === 0) {
@@ -112,9 +157,6 @@
         total: 0,
         categorized: 0,
         uncategorized: 0,
-        ipoCount: 0,
-        makroCount: 0,
-        neutralCount: 0,
         message: 'Tidak ada berita untuk divalidasi'
       };
     }
@@ -126,137 +168,59 @@
 
     const uncategorized = newsItems.length - categorized.length;
 
-    const ipoCount = newsItems.filter(n => n.category === 'IPO').length;
-    const makroCount = newsItems.filter(n => n.category === 'MAKRO').length;
-    const neutralCount = newsItems.filter(n => n.category === 'NETRAL').length;
-
-    const result = {
+    return {
       valid: uncategorized === 0,
       total: newsItems.length,
       categorized: categorized.length,
-      uncategorized: uncategorized,
-      ipoCount,
-      makroCount,
-      neutralCount,
+      uncategorized,
       message: uncategorized === 0
-        ? `Semua ${newsItems.length} berita terkategori (IPO: ${ipoCount}, Makro: ${makroCount}, Netral: ${neutralCount})`
-        : `${uncategorized} dari ${newsItems.length} berita tidak terkategori`
+        ? `Semua ${newsItems.length} berita sudah terkategori`
+        : `${uncategorized} dari ${newsItems.length} berita belum terkategori`
     };
-
-    if (!result.valid) {
-      console.warn(`Peringatan validasi: ${result.message}`);
-    }
-
-    return result;
   }
 
   // =========================================================================
-  // PERHITUNGAN SENTIMEN
+  // AGREGASI SENTIMEN
   // =========================================================================
 
   /**
-   * Hitung sentimen agregat dari berita yang sudah terkategori
+   * Hitung sentimen agregat untuk satu pair
    */
   function calculateAggregateSentiment(newsItems) {
-    const validation = validateNewsCoverage(newsItems);
-    const categorized = categorizeAllNews(newsItems);
+    if (!newsItems || newsItems.length === 0) return 0;
 
-    const ipoNews = categorized.filter(n => n.category === 'IPO');
-    const makroNews = categorized.filter(n => n.category === 'MAKRO');
-    const neutralNews = categorized.filter(n => n.category === 'NETRAL');
+    const scores = newsItems.map(item => item.sentiment || 0);
+    const avgScore = scores.reduce((sum, s) => sum + s, 0) / scores.length;
 
-    // Hitung sentimen per kategori
-    const ipoPositive = ipoNews.filter(n => n.sentiment > 0).length;
-    const ipoNegative = ipoNews.filter(n => n.sentiment < 0).length;
-    const makroPositive = makroNews.filter(n => n.sentiment > 0).length;
-    const makroNegative = makroNews.filter(n => n.sentiment < 0).length;
+    return normalizeZero(avgScore);
+  }
 
-    // Skor agregat (normalized -1 sampai 1)
-    const totalScored = ipoPositive + ipoNegative + makroPositive + makroNegative;
-    const netPositive = (ipoPositive + makroPositive) - (ipoNegative + makroNegative);
-    const aggregateScore = totalScored > 0
-      ? normalizeZero(netPositive / totalScored)
-      : 0;
+  /**
+   * Tentukan label sentimen dari skor
+   */
+  function getSentimentLabel(score) {
+    if (score > 0.1) return 'Bullish';
+    if (score < -0.1) return 'Bearish';
+    return 'Netral';
+  }
+
+  /**
+   * Generate ringkasan sentimen untuk dashboard
+   */
+  function generateSentimentSummary(newsItems) {
+    const processed = processNewsArray(newsItems);
+    const validation = validateNewsCoverage(processed);
+    const aggregateScore = calculateAggregateSentiment(processed);
 
     return {
+      score: aggregateScore,
+      label: getSentimentLabel(aggregateScore),
       validation,
-      ipo: {
-        count: ipoNews.length,
-        positive: ipoPositive,
-        negative: ipoNegative,
-        label: `IPO: nada judul +${ipoPositive} dari ${ipoNews.length} berita`
-      },
-      makro: {
-        count: makroNews.length,
-        positive: makroPositive,
-        negative: makroNegative,
-        label: `Makro: nada judul +${makroPositive} dari ${makroNews.length} berita`
-      },
-      neutral: {
-        count: neutralNews.length
-      },
-      aggregateScore,
-      aggregateLabel: aggregateScore > 0.2 ? 'Bullish' : aggregateScore < -0.2 ? 'Bearish' : 'Netral'
+      items: processed,
+      bullishCount: processed.filter(n => n.sentiment > 0).length,
+      bearishCount: processed.filter(n => n.sentiment < 0).length,
+      neutralCount: processed.filter(n => n.sentiment === 0).length
     };
-  }
-
-  /**
-   * Hitung sentimen untuk satu kategori spesifik
-   */
-  function calculateCategorySentiment(newsItems, category) {
-    const filtered = newsItems.filter(n => n.category === category);
-
-    const positive = filtered.filter(n => n.sentiment > 0).length;
-    const negative = filtered.filter(n => n.sentiment < 0).length;
-    const neutral = filtered.length - positive - negative;
-
-    return {
-      category,
-      total: filtered.length,
-      positive,
-      negative,
-      neutral,
-      score: filtered.length > 0
-        ? normalizeZero((positive - negative) / filtered.length)
-        : 0
-    };
-  }
-
-  // =========================================================================
-  // GENERATING REPORT
-  // =========================================================================
-
-  /**
-   * Buat laporan sentimen lengkap dalam format teks
-   */
-  function generateSentimentReport(newsItems) {
-    const categorized = categorizeAllNews(newsItems);
-    const sentiment = calculateAggregateSentiment(categorized);
-
-    const lines = [
-      '=== LAPORAN SENTIMEN BERITA ===',
-      '',
-      `Total berita: ${sentiment.validation.total}`,
-      `Status validasi: ${sentiment.validation.valid ? 'LULUS' : 'GAGAL'}`,
-      `Detail: ${sentiment.validation.message}`,
-      '',
-      `--- IPO (${sentiment.ipo.count} berita) ---`,
-      `  ${sentiment.ipo.label}`,
-      `  Bullish: ${sentiment.ipo.positive}, Bearish: ${sentiment.ipo.negative}`,
-      '',
-      `--- MAKRO (${sentiment.makro.count} berita) ---`,
-      `  ${sentiment.makro.label}`,
-      `  Bullish: ${sentiment.makro.positive}, Bearish: ${sentiment.makro.negative}`,
-      '',
-      `--- NETRAL (${sentiment.neutral.count} berita) ---`,
-      '',
-      `Skor agregat: ${formatNumber(sentiment.aggregateScore)}`,
-      `Label: ${sentiment.aggregateLabel}`,
-      '',
-      '=== AKHIR LAPORAN ==='
-    ];
-
-    return lines.join('\n');
   }
 
   // =========================================================================
@@ -265,14 +229,18 @@
 
   window.Sentiment = {
     CONFIG,
+    KEYWORDS,
+    SENTIMENT_KEYWORDS,
     normalizeZero,
     formatNumber,
     categorizeNews,
-    categorizeAllNews,
+    calculateSentimentScore,
+    processNewsItem,
+    processNewsArray,
     validateNewsCoverage,
     calculateAggregateSentiment,
-    calculateCategorySentiment,
-    generateSentimentReport
+    getSentimentLabel,
+    generateSentimentSummary
   };
 
 })();
