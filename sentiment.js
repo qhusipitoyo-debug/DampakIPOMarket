@@ -1,61 +1,58 @@
-// sentiment.js - Modul Sentiment Analysis untuk Market Cards
-
-(function () {
+// sentiment.js - Modul Sentiment Analysis
+(function() {
   'use strict';
 
   const SentimentAnalyzer = {
-    // Korelasi NASDAQ per pair
-    correlations: {
-      'GOLD': 0.15, 'BTC': 0.35, 'ETH': 0.30, 'ANT': 0.60,
-      'SPX': 0.90, 'NDX': 0.95, 'DJI': 0.85, 'RUT': 0.70
+    // Analisis sentiment berdasarkan perubahan harga
+    analyzePriceChange: function(change) {
+      if (change > 2) return { label: 'bullish', score: 0.8 };
+      if (change > 0.5) return { label: 'bullish', score: 0.6 };
+      if (change > -0.5) return { label: 'neutral', score: 0.5 };
+      if (change > -2) return { label: 'bearish', score: 0.4 };
+      return { label: 'bearish', score: 0.2 };
     },
 
-    // Hitung sentiment score berdasarkan perubahan harga
-    calculateScore(change, ticker) {
-      let score = 0;
-      if (change > 2) score = 1.0;
-      else if (change > 1) score = 0.7;
-      else if (change > 0.3) score = 0.5;
-      else if (change > -0.3) score = 0;
-      else if (change > -1) score = -0.5;
-      else if (change > -2) score = -0.7;
-      else score = -1.0;
-
-      // Sesuaikan dengan korelasi NASDAQ
-      const corr = this.correlations[ticker] || 0.5;
-      return score * corr;
+    // Analisis sentimen berdasarkan EMA crossover
+    analyzeEMA: function(ema20, ema50, currentPrice) {
+      if (ema20 > ema50 && currentPrice > ema20) {
+        return { label: 'bullish', score: 0.9 };
+      }
+      if (ema20 > ema50 && currentPrice <= ema20) {
+        return { label: 'bullish', score: 0.6 };
+      }
+      if (ema20 < ema50 && currentPrice < ema20) {
+        return { label: 'bearish', score: 0.9 };
+      }
+      if (ema20 < ema50 && currentPrice >= ema20) {
+        return { label: 'bearish', score: 0.6 };
+      }
+      return { label: 'neutral', score: 0.5 };
     },
 
-    // Klasifikasi sentiment
-    classify(score) {
-      if (score > 0.3) return 'bullish';
-      if (score < -0.3) return 'bearish';
-      return 'neutral';
-    },
+    // Combine sentimen
+    combine: function(priceChange, ema20, ema50, currentPrice) {
+      const changeAnalysis = this.analyzePriceChange(priceChange);
+      const emaAnalysis = this.analyzeEMA(ema20, ema50, currentPrice);
 
-    // Dapatkan label Indonesia
-    getLabel(classification) {
-      const labels = { bullish: 'BULLISH', bearish: 'BEARISH', neutral: 'NETRAL' };
-      return labels[classification] || 'NETRAL';
-    },
+      const combinedScore = (changeAnalysis.score * 0.4) + (emaAnalysis.score * 0.6);
 
-    // Analisis pair berdasarkan data
-    analyze(pair) {
-      const score = this.calculateScore(pair.change, pair.ticker);
-      const classification = this.classify(score);
-      const label = this.getLabel(classification);
-      return { score, classification, label };
-    },
+      let label;
+      if (combinedScore > 0.6) label = 'bullish';
+      else if (combinedScore < 0.4) label = 'bearish';
+      else label = 'neutral';
 
-    // Analisis semua pairs
-    analyzeAll(pairs) {
-      return pairs.map(pair => ({
-        ticker: pair.ticker,
-        ...this.analyze(pair)
-      }));
+      return {
+        label: label,
+        score: combinedScore,
+        details: {
+          priceChange: changeAnalysis,
+          emaCrossover: emaAnalysis
+        }
+      };
     }
   };
 
-  // Export ke global
+  // Export ke global scope
   window.SentimentAnalyzer = SentimentAnalyzer;
+
 })();

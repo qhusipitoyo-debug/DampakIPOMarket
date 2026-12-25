@@ -5,46 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dampak IPO Market</title>
   <style>
-    body {
-      font-family: system-ui, sans-serif;
-      margin: 0;
-      background: #0d1117;
-      color: #e6edf3;
-      padding: 24px;
-      max-width: 900px;
-    }
-    a { color: #79c0ff; }
-    .card {
-      border: 1px solid #30363d;
-      border-radius: 8px;
-      padding: 16px;
-      margin: 12px 0;
-      background: #161b22;
-      transition: border-color 0.3s;
-    }
-    .card:hover { border-color: #58a6ff; }
-    h1 { margin-top: 0; color: #58a6ff; }
-    h2 { margin-top: 0; font-size: 1.2em; }
-    .muted { color: #8b949e; font-size: 0.9em; }
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 12px;
-      font-size: 0.75em;
-      font-weight: 600;
-    }
-    .badge.live { background: rgba(0,230,118,0.15); color: #00e676; }
-    .badge.soon { background: rgba(255,193,7,0.15); color: #ffc107; }
+    body { font-family:system-ui,sans-serif; margin:0; background:#0d1117; color:#e6edf3; padding:24px; max-width:900px; }
+    a { color:#79c0ff; }
+    .card { border:1px solid #30363d; border-radius:8px; padding:16px; margin:12px 0; background:#161b22; transition:border-color 0.2s; }
+    .card:hover { border-color:#79c0ff; }
+    h1 { margin-top:0; }
+    .muted { color:#8b949e; }
   </style>
 </head>
 <body>
   <h1>Dampak IPO Market</h1>
-  <p class="muted">Dashboard sinyal pair/macro + overlay event-study IPO (UOBKH / US mega IPO).</p>
+  <p class="muted">Dashboard sinyal pair/macro + overlay event-study IPO. Data real-time via Twelve Data & CoinGecko.</p>
 
   <div class="card">
-    <h2><a href="./cards.html">Market Cards (IPO Impact Overlay)</a> <span class="badge live">LIVE</span></h2>
-    <p>Market cards dengan Entry, TP, SL, sinyal BUY/SELL, posisi terkunci, dan expired untuk masing-masing pair.</p>
-    <p class="muted">Pair: SPX, NDX, DJI, RUT, GOLD, BTC, ETH, ANT | Refresh 60 detik</p>
+    <h2><a href="./cards.html">Market Cards (IPO Impact Overlay)</a></h2>
+    <p>Market cards dengan Entry, TP, SL otomatis. Sinyal BUY/SELL berdasarkan EMA20/50 crossover + ATR. Posisi terkunci dengan masa expired H+20.</p>
   </div>
 
   <div class="card">
@@ -62,9 +37,6 @@
     <p>Model ANT IPO asli (base project).</p>
   </div>
 
-  <p class="muted">
-    Catatan: Buka cards.html dan isi API key Twelve Data gratis di twelvedata.com untuk data real-time.
-    CoinGecko (BTC/ETH) langsung jalan tanpa API key.
-  </p>
+  <p class="muted">Catatan: Data real-time memerlukan Twelve Data API Key gratis. Daftar di <a href="https://twelvedata.com" target="_blank">twelvedata.com</a>.</p>
 </body>
 </html>

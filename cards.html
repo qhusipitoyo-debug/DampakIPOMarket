@@ -56,14 +56,12 @@
     .status-bar {
       display:flex; justify-content:space-between; align-items:center;
       flex-wrap:wrap; gap:10px; padding:12px 20px;
-      background:var(--bg-card); border-radius:12px; margin-bottom:20px;
+      background:var(--bg-card); border-radius:12px; margin-bottom:12px;
       border:1px solid var(--border);
     }
     .status-bar .time-display { font-size:1.1em; font-weight:600; }
     .status-bar .last-update { font-size:0.8em; color:var(--text-secondary); }
-    .status-bar .data-status {
-      padding:4px 12px; border-radius:20px; font-size:0.8em; font-weight:600;
-    }
+    .status-bar .data-status { padding:4px 12px; border-radius:20px; font-size:0.8em; font-weight:600; }
     .data-status.live { background:rgba(0,230,118,0.15); color:var(--positive); border:1px solid var(--positive); }
     .data-status.stale { background:rgba(255,193,7,0.15); color:var(--neutral); border:1px solid var(--neutral); }
     .data-status.error { background:rgba(255,82,82,0.15); color:var(--negative); border:1px solid var(--negative); }
@@ -102,9 +100,7 @@
     }
     .card-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
     .card-header .pair-name { font-size:1.2em; font-weight:700; }
-    .sentiment-badge {
-      padding:3px 10px; border-radius:12px; font-size:0.75em; font-weight:600; text-transform:uppercase;
-    }
+    .sentiment-badge { padding:3px 10px; border-radius:12px; font-size:0.75em; font-weight:600; text-transform:uppercase; }
     .sentiment-badge.bullish { background:rgba(0,230,118,0.15); color:var(--positive); }
     .sentiment-badge.bearish { background:rgba(255,82,82,0.15); color:var(--negative); }
     .sentiment-badge.neutral { background:rgba(255,193,7,0.15); color:var(--neutral); }
@@ -139,59 +135,30 @@
     .trade-levels .level-item { text-align:center; padding:6px; border-radius:6px; background:rgba(255,255,255,0.03); }
     .trade-levels .level-item .lv-label { font-size:0.65em; color:var(--text-secondary); text-transform:uppercase; }
     .trade-levels .level-item .lv-value { font-size:1em; font-weight:700; margin-top:2px; }
-    .trade-levels .level-item.entry-lv { border-left:3px solid var(--accent); }
-    .trade-levels .level-item.tp-lv { border-left:3px solid var(--positive); }
-    .trade-levels .level-item.sl-lv { border-left:3px solid var(--negative); }
-    .position-status {
-      margin-top:10px; padding:8px 12px; border-radius:8px;
-      display:flex; justify-content:space-between; align-items:center; font-size:0.8em;
-    }
-    .position-status.locked { background:rgba(108,99,255,0.1); border:1px solid var(--accent); }
-    .position-status.free { background:rgba(255,193,7,0.1); border:1px solid var(--neutral); }
-    .position-status .lock-icon { font-size:1.1em; }
-    .expiry-info { font-size:0.75em; color:var(--text-secondary); margin-top:6px; text-align:right; }
+    .trade-levels .level-item .lv-value.positive { color:var(--positive); }
+    .trade-levels .level-item .lv-value.negative { color:var(--negative); }
     .disclaimer {
-      text-align:center; padding:15px; margin-top:20px; font-size:0.75em;
-      color:var(--text-secondary); border-top:1px solid var(--border);
+      text-align:center; padding:15px; margin-top:20px;
+      font-size:0.75em; color:var(--text-secondary); border-top:1px solid var(--border);
     }
     .disclaimer .non-us { font-style:italic; color:var(--neutral); }
-    .api-config {
-      margin-bottom:20px; padding:16px; background:var(--bg-card);
-      border-radius:12px; border:1px solid var(--border);
-    }
-    .api-config label { font-size:0.85em; color:var(--text-secondary); display:block; margin-bottom:6px; }
-    .api-config input {
-      width:100%; padding:10px 14px; border-radius:8px; border:1px solid var(--border);
-      background:var(--bg-primary); color:var(--text-primary); font-size:0.9em;
-      margin-bottom:10px;
-    }
-    .api-config button {
-      padding:8px 20px; border-radius:8px; border:none;
-      background:var(--accent); color:#fff; font-weight:600; cursor:pointer;
-    }
-    .api-config button:hover { opacity:0.9; }
     @media (max-width:768px) {
       .cards-grid { grid-template-columns:1fr; }
       .status-bar { flex-direction:column; text-align:center; }
     }
+    .theme-transitioning * { transition:background 0.5s ease, color 0.5s ease, border-color 0.5s ease !important; }
   </style>
 </head>
 <body>
   <div class="header">
     <h1>Market Cards - IPO Impact Overlay</h1>
-    <div class="subtitle">Sinyal EMA20/50 + ATR | Refresh 60 detik | H+0: 25 Des 2026</div>
-  </div>
-
-  <div class="api-config" id="apiConfig">
-    <label>Twelve Data API Key (gratis di twelvedata.com):</label>
-    <input type="text" id="apiKeyInput" placeholder="Masukkan API key Anda..." />
-    <button id="saveApiKeyBtn">Simpan & Refresh</button>
+    <div class="subtitle">Sinyal EMA20/50 + ATR | Refresh 60 detik | Entry/TP/SL Otomatis</div>
   </div>
 
   <div class="status-bar">
     <div>
-      <div class="time-display" id="timeDisplay">--:--:--</div>
-      <div class="last-update" id="lastUpdate">Belum ada data</div>
+      <div class="time-display" id="timeDisplay">Waktu sekarang: --:--:--</div>
+      <div class="last-update" id="lastUpdate">Terakhir update: belum ada data</div>
     </div>
     <div class="theme-switcher">
       <span style="color:var(--text-secondary);font-size:0.8em;margin-right:4px;">Tema:</span>
@@ -200,10 +167,12 @@
       <button class="theme-btn" data-theme="sunset" title="Sunset"></button>
       <button class="theme-btn" data-theme="forest" title="Forest"></button>
     </div>
-    <div class="data-status live" id="dataStatus">MEMUAT...</div>
+    <div class="data-status error" id="dataStatus">MEMUAT...</div>
   </div>
 
-  <div class="cards-grid" id="cardsGrid"></div>
+  <div class="cards-grid" id="cardsGrid">
+    <!-- Cards di-render oleh cards-ui.js -->
+  </div>
 
   <div class="disclaimer">
     <p>Indeks AS (SPX, NDX, DJI, RUT): studi dampak IPO penuh.</p>
