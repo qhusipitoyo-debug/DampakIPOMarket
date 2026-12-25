@@ -38,7 +38,6 @@
 
   /**
    * Format waktu dengan label timezone eksplisit
-   * Perbaikan: menambahkan label UTC offset agar tidak ambigu
    */
   function formatTime(date) {
     const opts = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
@@ -62,7 +61,6 @@
 
   /**
    * Normalisasi nilai -0 menjadi 0
-   * Perbaikan: mencegah display "-0.00" yang membingungkan
    */
   function normalizeZero(value) {
     return Object.is(value, -0) ? 0 : value;
@@ -89,10 +87,6 @@
   // RENDER: STATUS DATA
   // =========================================================================
 
-  /**
-   * Render status data (fresh/stale) dengan visual yang jelas
-   * Perbaikan: indikator DATA BASI lebih mencolok + timestamp terakhir valid
-   */
   function renderDataStatus(container, lastUpdate) {
     if (!container) return;
 
@@ -136,10 +130,6 @@
   // RENDER: SENTIMEN PER PAIR
   // =========================================================================
 
-  /**
-   * Render baris sentimen untuk satu pair
-   * Perbaikan: disclaimer untuk pair non-indeks AS
-   */
   function renderSentimentRow(pair) {
     const isIndexAS = US_INDEX_TICKERS.includes(pair.ticker);
     const disclaimer = !isIndexAS
@@ -168,9 +158,6 @@
     `;
   }
 
-  /**
-   * Render seluruh tabel sentimen
-   */
   function renderSentimentTable(container, pairs) {
     if (!container) return;
 
@@ -199,10 +186,6 @@
   // RENDER: KONTRIBUSI DXY
   // =========================================================================
 
-  /**
-   * Render kontribusi DXY per pair
-   * Perbaikan: normalisasi -0.00 menjadi 0.00
-   */
   function renderDXYContribution(container, dxyData) {
     if (!container) return;
 
@@ -227,18 +210,11 @@
   // RENDER: KONTRIBUSI NASDAQ (per pair, dengan bobot korelasi)
   // =========================================================================
 
-  /**
-   * Hitung kontribusi NASDAQ berdasarkan korelasi per pair
-   * Perbaikan: tidak lagi seragam untuk semua pair
-   */
   function calculateNASDAQContribution(nasdaqSignal, ticker) {
     const correlation = NASDAQ_CORRELATION[ticker] || 0.5;
     return normalizeZero(nasdaqSignal * correlation);
   }
 
-  /**
-   * Render kontribusi NASDAQ untuk semua pair
-   */
   function renderNASDAQContributions(container, nasdaqSignal, pairs) {
     if (!container) return;
 
@@ -273,10 +249,6 @@
   // RENDER: HEADER WAKTU
   // =========================================================================
 
-  /**
-   * Render header dengan waktu dan tanggal
-   * Perbaikan: label timezone eksplisit
-   */
   function renderTimeHeader(container) {
     if (!container) return;
 
@@ -298,9 +270,6 @@
 
   let refreshTimer = null;
 
-  /**
-   * Mulai auto-refresh setiap CONFIG.REFRESH_INTERVAL
-   */
   function startAutoRefresh(callback) {
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
@@ -308,9 +277,6 @@
     }, CONFIG.REFRESH_INTERVAL);
   }
 
-  /**
-   * Hentikan auto-refresh
-   */
   function stopAutoRefresh() {
     if (refreshTimer) {
       clearInterval(refreshTimer);
