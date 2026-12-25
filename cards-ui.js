@@ -12,7 +12,9 @@
     REFRESH_INTERVAL: 60000,       // 60 detik
     STALE_THRESHOLD: 300000,       // 5 menit = basi
     DECIMAL_PLACES: 2,
-    THEME_ROTATE_INTERVAL: 30000   // Ganti tema tiap 30 detik (auto)
+    THEME_ROTATE_INTERVAL: 30000,  // Ganti tema tiap 30 detik (auto)
+    ANIMATION_DURATION: 800,       // durasi animasi angka (ms)
+    SPARKLINE_POINTS: 20
   };
 
   // =========================================================================
@@ -59,8 +61,12 @@
 
   // Inisialisasi history
   state.pairs.forEach(p => {
-    state.history[p.ticker] = Array.from({ length: 20 }, () => p.price + (Math.random() - 0.5) * p.price * 0.002);
+    state.history[p.ticker] = Array.from({ length: CONFIG.SPARKLINE_POINTS }, () => p.price + (Math.random() - 0.5) * p.price * 0.002);
   });
+
+  // Cache perubahan terakhir yang ditampilkan (menghindari parse dari DOM)
+  let lastRenderedChange = {};
+  state.pairs.forEach(p => { lastRenderedChange[p.ticker] = p.change; });
 
   // =========================================================================
   // UTILITAS
@@ -99,6 +105,13 @@
     return normalized.toFixed(2);
   }
 
+  // Parse harga dari teks seperti "1.234,56" (format id-ID)
+  function parsePriceText(text) {
+    if (!text) return NaN;
+    var cleaned = String(text).replace(/\./g, '').replace(',', '.');
+    return parseFloat(cleaned);
+  }
+
   function isDataStale(lastUpdate) {
     if (!lastUpdate) return true;
     return (Date.now() - lastUpdate.getTime()) > CONFIG.STALE_THRESHOLD;
@@ -111,6 +124,7 @@
   const THEMES = ['indigo', 'ocean', 'sunset', 'forest'];
   let currentThemeIndex = 0;
   let autoTheme = true;
+  let themeRotateTimer = null;
 
   function setTheme(themeName) {
     document.documentElement.setAttribute('data-theme', themeName);
@@ -135,6 +149,10 @@
     document.querySelectorAll('.theme-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
         autoTheme = false;
+        if (themeRotateTimer) {
+          clearInterval(themeRotateTimer);
+          themeRotateTimer = null;
+        }
         var theme = btn.getAttribute('data-theme');
         document.body.classList.add('theme-transitioning');
         setTheme(theme);
@@ -145,8 +163,11 @@
     });
   }
 
-  // Auto rotate tema
-  setInterval(rotateTheme, CONFIG.THEME_ROTATE_INTERVAL);
+  // Auto rotate tema (dimulai setelah init supaya tidak berputar sebelum render)
+  function startThemeRotation() {
+    if (themeRotateTimer) clearInterval(themeRotateTimer);
+    themeRotateTimer = setInterval(rotateTheme, CONFIG.THEME_ROTATE_INTERVAL);
+  }
 
   // =========================================================================
   // ANIMASI ANGKA BERGERAK
@@ -210,14 +231,57 @@
   // SPARKLINE (Mini Chart)
   // =========================================================================
 
-  function drawSparkline(canvas, data, color) {
+  function getAccentColor() {
+    var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    return color || '#6366f1';
+  }
+
+  // Konversi hex (#rrggbb / #rrggbbaa) menjadi rgb(r,g,b,a)
+  function colorWithAlpha(color, alpha) {
+    var hex = color.trim();
+    if (hex.charAt(0) === '#') {
+      var h = hex.slice(1);
+      if (h.length === 3) {
+        h = h.split('').map(function (c) { return c + c; }).join('');
+      }
+      var num = parseInt(h.length >= 6 ? h.slice(0, 6) : h + '000000'.slice(h.length), 16);
+      if (!isNaN(num)) {
+        var r = (num >> 16) & 255;
+        var g = (num >> 8) & 255;
+        var b = num & 255;
+        return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+      }
+    }
+    // Fallback: jika sudah rgb()/rgba()
+    if (hex.indexOf('rgb') === 0) {
+      return hex.replace('rgb(', 'rgba(').replace(')', ',' + alpha + ')');
+    }
+    return hex;
+  }
+
+  function setupCanvasSize(canvas) {
+    var dpr = window.devicePixelRatio || 1;
+    var cssW = canvas.offsetWidth || canvas.parentElement.offsetWidth || 200;
+    var cssH = canvas.offsetHeight || 40;
+    canvas.width = Math.max(1, Math.round(cssW * dpr));
+    canvas.height = Math.max(1, Math.round(cssH * dpr));
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
     var ctx = canvas.getContext('2d');
-    var w = canvas.width = canvas.offsetWidth * 2;
-    var h = canvas.height = canvas.offsetHeight * 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: cssW, h: cssH };
+  }
+
+  function drawSparkline(canvas, data, color) {
+    if (!canvas) return;
+    var setup = setupCanvasSize(canvas);
+    var ctx = setup.ctx;
+    var w = setup.w;
+    var h = setup.h;
 
     ctx.clearRect(0, 0, w, h);
 
-    if (data.length < 2) return;
+    if (!data || data.length < 2) return;
 
     var min = Math.min.apply(null, data);
     var max = Math.max.apply(null, data);
@@ -225,8 +289,9 @@
 
     ctx.beginPath();
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
 
     for (var i = 0; i < data.length; i++) {
       var x = (i / (data.length - 1)) * w;
@@ -237,9 +302,9 @@
 
     ctx.stroke();
 
-    // Fill gradient
+    // Fill gradient (warna valid, mendukung hex maupun rgb)
     var gradient = ctx.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, color.replace(')', ', 0.3)').replace('rgb', 'rgba'));
+    gradient.addColorStop(0, colorWithAlpha(color, 0.3));
     gradient.addColorStop(1, 'rgba(0,0,0,0)');
 
     ctx.lineTo(w, h);
@@ -305,6 +370,9 @@
     var nasdaqCorr = NASDAQ_CORRELATION[pair.ticker] || 0.5;
     var nasdaqContrib = normalizeZero(state.nasdaqSignal * nasdaqCorr);
 
+    var changeClass = pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral';
+    var changeText = (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%';
+
     return (
       '<div class="market-card" data-ticker="' + pair.ticker + '">' +
         '<div class="card-header">' +
@@ -318,9 +386,7 @@
           '</div>' +
           '<div class="value-item">' +
             '<div class="label">Perubahan %</div>' +
-            '<div class="number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral') + '" id="change-' + pair.ticker + '">' +
-              (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%' +
-            '</div>' +
+            '<div class="number ' + changeClass + '" id="change-' + pair.ticker + '">' + changeText + '</div>' +
           '</div>' +
           '<div class="value-item">' +
             '<div class="label">NASDAQ Korelasi</div>' +
@@ -345,6 +411,16 @@
     );
   }
 
+  function renderSparklines() {
+    state.pairs.forEach(function (pair) {
+      var canvas = document.getElementById('spark-' + pair.ticker);
+      if (canvas) {
+        var data = state.history[pair.ticker] || [];
+        drawSparkline(canvas, data, getAccentColor());
+      }
+    });
+  }
+
   function renderCards() {
     var grid = document.getElementById('cardsGrid');
     if (!grid) return;
@@ -352,14 +428,14 @@
     var html = state.pairs.map(createCardHTML).join('');
     grid.innerHTML = html;
 
-    // Render sparklines
+    // Sinkronkan cache perubahan dengan yang baru dirender
     state.pairs.forEach(function (pair) {
-      var canvas = document.getElementById('spark-' + pair.ticker);
-      if (canvas) {
-        var data = state.history[pair.ticker] || [];
-        var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-        drawSparkline(canvas, data, color);
-      }
+      lastRenderedChange[pair.ticker] = pair.change;
+    });
+
+    // Render sparklines setelah elemen ada di DOM (ukuran sudah bisa diukur)
+    requestAnimationFrame(function () {
+      renderSparklines();
     });
   }
 
@@ -374,20 +450,26 @@
       var contribEl = document.getElementById('contrib-' + pair.ticker);
 
       if (priceEl) {
-        var oldPrice = parseFloat(priceEl.textContent.replace(/,/g, '')) || pair.price;
+        var oldPrice = parsePriceText(priceEl.textContent);
+        if (isNaN(oldPrice)) oldPrice = pair.price;
         flashDirection(priceEl, oldPrice, pair.price);
-        animatePrice(priceEl, oldPrice, pair.price, 800);
+        animatePrice(priceEl, oldPrice, pair.price, CONFIG.ANIMATION_DURATION);
       }
 
       if (changeEl) {
-        var oldChange = parseFloat(changeEl.textContent) || pair.change;
+        var oldChange = lastRenderedChange[pair.ticker];
+        if (typeof oldChange !== 'number' || isNaN(oldChange)) oldChange = pair.change;
         var newChangeText = (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%';
+        var newChangeClass = 'number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral');
+
         flashDirection(changeEl, oldChange, pair.change);
 
         setTimeout(function () {
           changeEl.textContent = newChangeText;
-          changeEl.className = 'number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral');
+          changeEl.className = newChangeClass;
         }, 400);
+
+        lastRenderedChange[pair.ticker] = pair.change;
       }
 
       if (contribEl) {
@@ -399,15 +481,14 @@
       // Update sparkline history
       if (!state.history[pair.ticker]) state.history[pair.ticker] = [];
       state.history[pair.ticker].push(pair.price);
-      if (state.history[pair.ticker].length > 20) {
+      if (state.history[pair.ticker].length > CONFIG.SPARKLINE_POINTS) {
         state.history[pair.ticker].shift();
       }
 
       // Redraw sparkline
       var canvas = document.getElementById('spark-' + pair.ticker);
       if (canvas) {
-        var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-        drawSparkline(canvas, state.history[pair.ticker], color);
+        drawSparkline(canvas, state.history[pair.ticker], getAccentColor());
       }
     });
   }
@@ -446,6 +527,11 @@
     renderDataStatus();
   }
 
+  // Gambar ulang sparkline saat ukuran layar berubah
+  window.addEventListener('resize', function () {
+    renderSparklines();
+  });
+
   // =========================================================================
   // INIT
   // =========================================================================
@@ -464,12 +550,14 @@
     // Update angka tiap 3 detik (animasi)
     setInterval(tick, 3000);
 
-    // Full refresh tiap 60 detik
+    // Full refresh tiap 60 detik (status bar saja, hindari flicker kartu)
     setInterval(function () {
-      renderCards();
       renderTimeDisplay();
       renderDataStatus();
     }, CONFIG.REFRESH_INTERVAL);
+
+    // Mulai rotasi tema otomatis setelah semua siap
+    startThemeRotation();
 
     console.log('[cards-ui.js] Ready. Refresh: ' + CONFIG.REFRESH_INTERVAL + 'ms');
   }
