@@ -367,6 +367,119 @@
   <!-- SCRIPTS -->
   <script src="sentiment.js"></script>
   <script src="ipo-impact.js"></script>
+
+  <style>
+/* ... CSS yang sudah ada ... */
+
+/* ===== TRADING SECTION - ENTRY/TP/SL/EXPIRED ===== */
+.trading-section {
+  margin-top: 12px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.trading-section.waiting {
+  text-align: center;
+  padding: 15px;
+}
+
+.waiting-text {
+  color: var(--text-secondary);
+  font-size: 0.9em;
+}
+
+.trading-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.position-badge {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.75em;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.position-badge.buy {
+  background: rgba(0, 230, 118, 0.2);
+  color: var(--positive);
+  border: 1px solid var(--positive);
+}
+
+.position-badge.sell {
+  background: rgba(255, 82, 82, 0.2);
+  color: var(--negative);
+  border: 1px solid var(--negative);
+}
+
+.expired-badge {
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.7em;
+  background: rgba(255, 193, 7, 0.15);
+  color: var(--neutral);
+}
+
+.expired-badge.urgent {
+  background: rgba(255, 82, 82, 0.2);
+  color: var(--negative);
+  animation: pulse-red 1s infinite;
+}
+
+.trading-levels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.level-item {
+  text-align: center;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 6px;
+}
+
+.level-item .level-label {
+  display: block;
+  font-size: 0.65em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.level-item .level-value {
+  font-size: 0.9em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.level-item .level-value.positive { color: var(--positive); }
+.level-item .level-value.negative { color: var(--negative); }
+
+.level-item.entry .level-value { color: var(--text-primary); }
+
+.rr-ratio {
+  text-align: center;
+  font-size: 0.75em;
+  color: var(--text-secondary);
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.non-us-note {
+  margin-top: 8px;
+  font-size: 0.7em;
+  color: var(--neutral);
+  font-style: italic;
+  text-align: center;
+}
+</style>
   <script src="cards-ui.js"></script>
 
 </body>
