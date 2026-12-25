@@ -1,6 +1,6 @@
 // cards-ui.js - Market Cards UI dengan perbaikan lengkap
-// Perbaikan: timezone label, DATA BASI indicator, DXY -0.00 bug, 
-// disclaimer non-indeks AS, validasi cakupan berita, korelasi NASDAQ per pair
+// Perbaikan: timezone label, DATA BASI indicator, DXY -0.00 bug,
+// disclaimer non-indeks AS, korelasi NASDAQ per pair
 
 (function () {
   'use strict';
@@ -260,7 +260,7 @@
         <thead>
           <tr>
             <th>Pair</th>
-            <th>Korelasi NASDAQ</th>
+            <th>Korelasi</th>
             <th>Kontribusi</th>
           </tr>
         </thead>
@@ -270,156 +270,76 @@
   }
 
   // =========================================================================
-  // RENDER: RINGKASAN BERITA
+  // RENDER: HEADER WAKTU
   // =========================================================================
 
   /**
-   * Render ringkasan nada berita (IPO + Makro)
-   * Perbaikan: validasi cakupan semua berita
+   * Render header dengan waktu dan tanggal
+   * Perbaikan: label timezone eksplisit
    */
-  function renderNewsSummary(container, newsItems) {
+  function renderTimeHeader(container) {
     if (!container) return;
 
-    // Kategorikan berita
-    const ipoNews = newsItems.filter(n => n.category === 'IPO');
-    const makroNews = newsItems.filter(n => n.category === 'MAKRO');
-    const netralNews = newsItems.filter(n => n.category === 'NETRAL');
-    const uncategorized = newsItems.filter(
-      n => !['IPO', 'MAKRO', 'NETRAL'].includes(n.category)
-    );
-
-    // Validasi cakupan
-    const totalCategorized = ipoNews.length + makroNews.length + netralNews.length;
-    const coverageWarning = uncategorized.length > 0
-      ? `<div style="color:#856404; background:#fff3cd; padding:4px 8px; border-radius:4px; margin-top:8px; font-size:0.85em;">
-           Perhatian: ${uncategorized.length} dari ${newsItems.length} berita belum terkategori
-         </div>`
-      : '';
-
-    // Hitung nada judul
-    const ipoPositive = ipoNews.filter(n => n.tone > 0).length;
-    const makroPositive = makroNews.filter(n => n.tone > 0).length;
+    const now = new Date();
+    const timeStr = formatTime(now);
+    const dateStr = formatDate(now);
 
     container.innerHTML = `
-      <div class="news-summary" style="padding:8px;">
-        <p>
-          <strong>IPO:</strong> nada judul ${ipoPositive >= 0 ? '+' : ''}${ipoPositive} dari ${newsItems.length} berita
-        </p>
-        <p>
-          <strong>Makro:</strong> nada judul ${makroPositive >= 0 ? '+' : ''}${makroPositive} dari ${newsItems.length} berita
-        </p>
-        <p>
-          <strong>Netral:</strong> ${netralNews.length} berita
-        </p>
-        ${coverageWarning}
+      <div class="time-header" style="padding:10px; background:#f0f0f0; border-radius:6px; margin-bottom:10px;">
+        <div style="font-size:1.1em; font-weight:bold;">${timeStr}</div>
+        <div style="font-size:0.9em; color:#666;">${dateStr}</div>
       </div>
     `;
   }
 
   // =========================================================================
-  // RENDER: HARI KERJA (H+0)
+  // AUTO REFRESH
   // =========================================================================
 
-  /**
-   * Hitung dan render hari kerja sejak IPO
-   */
-  function renderIPOTimeline(container, ipoDate) {
-    if (!container) return;
-
-    const today = new Date();
-    const ipo = new Date(ipoDate);
-    let workingDays = 0;
-    let current = new Date(ipo);
-
-    while (current <= today) {
-      const day = current.getDay();
-      if (day !== 0 && day !== 6) { // bukan Minggu/Sabtu
-        workingDays++;
-      }
-      current.setDate(current.getDate() + 1);
-    }
-
-    container.innerHTML = `
-      <div class="ipo-timeline" style="padding:8px;">
-        <p><strong>Tanggal IPO:</strong> ${formatDate(ipo)}</p>
-        <p><strong>Hari kerja sejak IPO:</strong> H+${workingDays - 1}</p>
-        <p><strong>Waktu saat ini:</strong> ${formatTime(today)}</p>
-      </div>
-    `;
-  }
-
-  // =========================================================================
-  // MAIN: INISIALISASI DAN REFRESH
-  // =========================================================================
+  let refreshTimer = null;
 
   /**
-   * Inisialisasi seluruh UI
+   * Mulai auto-refresh setiap CONFIG.REFRESH_INTERVAL
    */
-  function initUI(data) {
-    // Render status data
-    const statusContainer = document.getElementById('data-status');
-    renderDataStatus(statusContainer, data.lastUpdate || null);
-
-    // Render tabel sentimen
-    const sentimentContainer = document.getElementById('sentiment-table');
-    renderSentimentTable(sentimentContainer, data.pairs || []);
-
-    // Render DXY
-    const dxyContainer = document.getElementById('dxy-status');
-    renderDXYContribution(dxyContainer, data.dxy || { change: 0 });
-
-    // Render NASDAQ contributions
-    const nasdaqContainer = document.getElementById('nasdaq-contributions');
-    renderNASDAQContributions(nasdaqContainer, data.nasdaqSignal || 0, data.pairs || []);
-
-    // Render ringkasan berita
-    const newsContainer = document.getElementById('news-summary');
-    renderNewsSummary(newsContainer, data.newsItems || []);
-
-    // Render timeline IPO
-    const timelineContainer = document.getElementById('ipo-timeline');
-    if (data.ipoDate) {
-      renderIPOTimeline(timelineContainer, data.ipoDate);
-    }
-  }
-
-  /**
-   * Auto-refresh setiap 60 detik
-   */
-  function startAutoRefresh(fetchFunction) {
-    setInterval(async () => {
-      try {
-        const data = await fetchFunction();
-        initUI(data);
-      } catch (err) {
-        console.error('Gagal refresh data:', err);
-        // Tampilkan status stale jika fetch gagal
-        const statusContainer = document.getElementById('data-status');
-        renderDataStatus(statusContainer, null);
-      }
+  function startAutoRefresh(callback) {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(() => {
+      if (typeof callback === 'function') callback();
     }, CONFIG.REFRESH_INTERVAL);
   }
 
+  /**
+   * Hentikan auto-refresh
+   */
+  function stopAutoRefresh() {
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
+    }
+  }
+
   // =========================================================================
-  // EKSPOR FUNGSI PUBLIK
+  // EKSPOR KE GLOBAL SCOPE
   // =========================================================================
+
   window.CardsUI = {
-    initUI,
-    startAutoRefresh,
+    CONFIG,
+    NASDAQ_CORRELATION,
+    US_INDEX_TICKERS,
     formatTime,
     formatDate,
-    formatNumber,
     normalizeZero,
+    formatNumber,
     isDataStale,
-    calculateNASDAQContribution,
     renderDataStatus,
+    renderSentimentRow,
     renderSentimentTable,
     renderDXYContribution,
+    calculateNASDAQContribution,
     renderNASDAQContributions,
-    renderNewsSummary,
-    renderIPOTimeline,
-    CONFIG,
-    NASDAQ_CORRELATION
+    renderTimeHeader,
+    startAutoRefresh,
+    stopAutoRefresh
   };
 
 })();
