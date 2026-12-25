@@ -1,174 +1,150 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Market Cards — IPO impact overlay</title>
-<style>
-  :root{
-    --bg:#0b1020; --bg2:#121a2f; --panel:#151d33; --panel2:#1a2440;
-    --line:#26324f; --text:#e8eefc; --muted:#9aa7c7; --accent:#7dd3fc;
-    --good:#34d399; --bad:#fb7185; --warn:#fbbf24; --chip:#223055;
-    --shadow:0 10px 30px rgba(0,0,0,.28);
-  }
-  *{box-sizing:border-box}
-  body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:
-    radial-gradient(1200px 500px at 10% -10%, #1e2b52 0%, transparent 60%),
-    radial-gradient(900px 400px at 100% 0%, #1a3a4a 0%, transparent 55%),
-    var(--bg); color:var(--text); min-height:100vh}
-  a{color:var(--accent);text-decoration:none}
-  .wrap{max-width:1400px;margin:0 auto;padding:20px}
-  .topbar{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
-  .brand{display:flex;align-items:center;gap:12px}
-  .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#38bdf8,#818cf8);display:grid;place-items:center;font-weight:800;color:#08101f;box-shadow:var(--shadow)}
-  .brand h1{font-size:20px;margin:0}
-  .brand p{margin:2px 0 0;color:var(--muted);font-size:12px}
-  .nav{display:flex;gap:10px;flex-wrap:wrap}
-  .nav a{padding:8px 12px;border:1px solid var(--line);background:rgba(255,255,255,.03);border-radius:999px;font-size:13px;transition:.2s}
-  .nav a:hover,.nav a.active{background:#1f2b4d;border-color:#3a4f7a;transform:translateY(-1px)}
-  .hero{display:grid;grid-template-columns:1.4fr .9fr;gap:16px;margin-bottom:16px}
-  @media (max-width:980px){.hero{grid-template-columns:1fr}}
-  .panel{background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.01));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow);backdrop-filter:blur(6px)}
-  .panel h2{margin:0 0 10px;font-size:15px;color:#dbe7ff}
-  .controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
-  .field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);min-width:160px}
-  .field input,.field select{background:#0f1730;color:var(--text);border:1px solid #314067;border-radius:10px;padding:10px 12px;font-size:14px;outline:none;transition:.2s}
-  .field input:focus,.field select:focus{border-color:#60a5fa;box-shadow:0 0 0 3px rgba(96,165,250,.15)}
-  .statusline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
-  .pill{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:var(--chip);border:1px solid #34456f;font-size:12px;color:#d6e2ff}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 0 0 rgba(52,211,153,.8);animation:pulse 1.8s infinite}
-  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.8)}70%{box-shadow:0 0 0 8px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
-  .muted{color:var(--muted)}
-  .eventBadge{margin-top:10px;padding:12px 14px;border-radius:12px;background:#101936;border:1px solid #2d3d66;color:#dce8ff;font-size:13px;line-height:1.5}
-  .clock{font-variant-numeric:tabular-nums;color:#bfe7ff}
-  .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:10px}
-  @media (max-width:1200px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media (max-width:700px){.grid{grid-template-columns:1fr}}
-  .card{background:linear-gradient(180deg,#182342,#121a31);border:1px solid #2a375d;border-radius:18px;padding:16px;box-shadow:var(--shadow);transition:transform .2s, border-color .2s;position:relative;overflow:hidden}
-  .card:hover{transform:translateY(-4px);border-color:#4a649c}
-  .card::after{content:"";position:absolute;top:-60px;right:-60px;width:140px;height:140px;background:radial-gradient(circle, rgba(125,211,252,.18), transparent 65%);pointer-events:none}
-  .cardHead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px}
-  .sym{display:flex;align-items:center;gap:10px}
-  .symIcon{width:36px;height:36px;border-radius:10px;background:#223156;display:grid;place-items:center;font-weight:700;font-size:12px;color:#cfe4ff;border:1px solid #344a76}
-  .sym h3{margin:0;font-size:18px}
-  .sym .sub{font-size:11px;color:var(--muted);margin-top:2px}
-  .badge{padding:6px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.3px;border:1px solid transparent}
-  .badge.buy{color:#052e1f;background:rgba(52,211,153,.18);border-color:rgba(52,211,153,.35)}
-  .badge.sell{color:#3f0a12;background:rgba(251,113,133,.18);border-color:rgba(251,113,133,.35);color:#fecdd3}
-  .badge.wait{color:#3b2a04;background:rgba(251,191,36,.18);border-color:rgba(251,191,36,.35);color:#fde68a}
-  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
-  .metric{background:rgba(255,255,255,.03);border:1px solid #2a3658;border-radius:10px;padding:10px}
-  .metric .k{font-size:11px;color:var(--muted);margin-bottom:4px}
-  .metric .v{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
-  .kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed #2a3658;font-size:13px}
-  .kv:last-of-type{border-bottom:none}
-  .kv span{color:var(--muted)}
-  .kv b{font-variant-numeric:tabular-nums;text-align:right}
-  .confWrap{margin:10px 0 6px}
-  .confRow{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px}
-  .bar{height:8px;background:#0f1730;border:1px solid #2c3a5f;border-radius:999px;overflow:hidden}
-  .bar > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#34d399);border-radius:999px;transition:width .6s ease}
-  .hint{color:var(--muted);font-size:12px;margin-top:10px;line-height:1.55}
-  .sectionHead{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 10px}
-  .sectionHead h2{margin:0;font-size:18px}
-  .sectionHead p{margin:4px 0 0;color:var(--muted);font-size:13px}
-  .tableWrap{overflow:auto;border:1px solid var(--line);border-radius:14px;background:rgba(10,16,32,.55)}
-  table{border-collapse:separate;border-spacing:0;width:100%;min-width:760px}
-  th,td{padding:12px 14px;text-align:right;font-size:13px;border-bottom:1px solid #233055}
-  th{position:sticky;top:0;background:#16203a;color:#cfe0ff;text-align:right;font-weight:600}
-  th:first-child,td:first-child{text-align:left}
-  tr:hover td{background:rgba(125,211,252,.05)}
-  tr:last-child td{border-bottom:none}
-  .dir{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;font-weight:700;font-size:11px}
-  .dir.buy{background:rgba(52,211,153,.14);color:#86efac}
-  .dir.sell{background:rgba(251,113,133,.14);color:#fda4af}
-  .pos{color:#86efac}.neg{color:#fda4af}
-  .footerNote{margin-top:14px;color:var(--muted);font-size:12px}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Market Cards - IPO Impact Overlay</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: #f5f5f5;
+      color: #333;
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    h1 {
+      margin-top: 0;
+      color: #2c3e50;
+    }
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+    }
+    th, td {
+      padding: 12px;
+      text-align: left;
+      border-bottom: 1px solid #ddd;
+    }
+    th {
+      background: #f8f9fa;
+      font-weight: 600;
+    }
+    .sentiment-positive {
+      background: #d4edda;
+    }
+    .sentiment-negative {
+      background: #f8d7da;
+    }
+    .sentiment-neutral {
+      background: #fff3cd;
+    }
+  </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="topbar">
-    <div class="brand">
-      <div class="logo">IPO</div>
-      <div>
-        <h1>Market Cards</h1>
-        <p>Sinyal teknikal + konteks studi IPO UOBKH</p>
-      </div>
-    </div>
-    <nav class="nav">
-      <a href="./index.html">Home</a>
-      <a href="./cards.html" class="active">Cards</a>
-      <a href="./pair.html">Pair Desk</a>
-      <a href="./macro.html">Macro Desk</a>
-    </nav>
-  </div>
-
-  <div class="hero">
-    <div class="panel">
-      <h2>Kontrol sinyal</h2>
-      <div class="controls">
-        <label class="field">IPO date (event anchor)
-          <input id="ipoIso" type="date">
-        </label>
-        <label class="field">Study index
-          <select id="index">
-            <option value="NASDAQ">NASDAQ</option>
-            <option value="SP500">S&amp;P 500</option>
-            <option value="DJIA">DJIA</option>
-            <option value="ALL">Composite (ALL)</option>
-          </select>
-        </label>
-        <label class="field">Timeframe
-          <select id="tf">
-            <option value="H4">H4</option>
-            <option value="H1">H1</option>
-            <option value="D1">D1</option>
-            <option value="M15">M15</option>
-          </select>
-        </label>
-      </div>
-      <div class="statusline">
-        <span class="pill"><span class="dot"></span>Data diperbarui tiap 60 detik</span>
-        <span class="pill">Waktu sekarang: <b class="clock" id="liveClock">--:--:--</b></span>
-        <span class="pill">Mode: <b id="modeLabel">Teknikal + konteks IPO</b></span>
-      </div>
-      <div id="eventBadge" class="eventBadge">loading…</div>
-    </div>
-
-    <div class="panel">
-      <h2>Ringkasan</h2>
-      <div class="metrics">
-        <div class="metric"><div class="k">Market dipantau</div><div class="v" id="mMarkets">4</div></div>
-        <div class="metric"><div class="k">Timeframe aktif</div><div class="v" id="mTf">H4</div></div>
-        <div class="metric"><div class="k">Index studi</div><div class="v" id="mIndex">NASDAQ</div></div>
-        <div class="metric"><div class="k">Fase event</div><div class="v" id="mPhase">-</div></div>
-      </div>
-      <p class="muted" style="margin:6px 0 0;font-size:12px;line-height:1.6">Sinyal kartu murni teknikal (EMA20/50 + ATR). Studi IPO hanya mencakup index AS, bukan emas atau kripto.</p>
+  <div class="container">
+    <h1>Market Cards - IPO Impact Overlay</h1>
+    
+    <!-- Header Waktu -->
+    <div id="time-header"></div>
+    
+    <!-- Status Data -->
+    <div id="data-status"></div>
+    
+    <!-- Kontribusi DXY -->
+    <div id="dxy-contribution"></div>
+    
+    <!-- Tabel Sentimen -->
+    <div id="sentiment-table"></div>
+    
+    <!-- Kontribusi NASDAQ -->
+    <div id="nasdaq-contributions"></div>
+    
+    <!-- Loading State -->
+    <div id="loading" class="loading">
+      Memuat data...
     </div>
   </div>
 
-  <div class="panel" style="margin-bottom:16px"><h2>Sentimen makro, IPO &amp; berita</h2><div id="sentiment">Memuat…</div></div>
-
-  <div class="sectionHead">
-    <div>
-      <h2>Market cards</h2>
-      <p>Sinyal per market mengikuti timeframe. Aturan ini belum di-backtest.</p>
-    </div>
-  </div>
-  <div id="cards" class="grid"></div>
-
-  <div class="sectionHead">
-    <div>
-      <h2>Historis index di sekitar 18 mega IPO</h2>
-      <p>Return kumulatif H−10 → H+20. Ini catatan masa lalu, bukan sinyal.</p>
-    </div>
-  </div>
-  <div class="tableWrap">
-    <div id="realisasi"></div>
-  </div>
-  <div class="footerNote">Harga dari perp Hyperliquid, bisa berbeda dari harga broker/MT5. Bukan nasihat keuangan.</div>
-</div>
-<script type="module" src="./cards-ui.js"></script>
+  <!-- Load Scripts -->
+  <script src="ipo-impact.js"></script>
+  <script src="sentiment.js"></script>
+  <script src="cards-ui.js"></script>
+  
+  <script>
+    (function() {
+      'use strict';
+      
+      // Inisialisasi halaman
+      function initPage() {
+        try {
+          // Render header waktu
+          CardsUI.renderTimeHeader(document.getElementById('time-header'));
+          
+          // Render status data (initial: fresh)
+          CardsUI.renderDataStatus(document.getElementById('data-status'), new Date());
+          
+          // Contoh data untuk demo
+          const mockPairs = [
+            { ticker: 'SPX', name: 'S&P 500', type: 'INDEX_AS', sentiment: 0.5, signal: 'BUY' },
+            { ticker: 'NDX', name: 'NASDAQ 100', type: 'INDEX_AS', sentiment: 0.3, signal: 'BUY' },
+            { ticker: 'BTC', name: 'Bitcoin', type: 'CRYPTO', sentiment: -0.2, signal: 'SELL' },
+            { ticker: 'GOLD', name: 'Gold', type: 'GOLD', sentiment: 0.1, signal: 'NETRAL' }
+          ];
+          
+          const mockDXY = { change: -0.15 };
+          const mockNASDAQ = { change: 0.8 };
+          
+          // Render DXY
+          CardsUI.renderDXYContribution(document.getElementById('dxy-contribution'), mockDXY);
+          
+          // Render tabel sentimen
+          CardsUI.renderSentimentTable(document.getElementById('sentiment-table'), mockPairs);
+          
+          // Render kontribusi NASDAQ
+          CardsUI.renderNASDAQContributions(
+            document.getElementById('nasdaq-contributions'),
+            mockNASDAQ.change,
+            mockPairs
+          );
+          
+          // Sembunyikan loading
+          document.getElementById('loading').style.display = 'none';
+          
+          // Mulai auto-refresh setiap 60 detik
+          CardsUI.startAutoRefresh(() => {
+            console.log('Auto-refresh triggered');
+            // Di sini nanti fetch data real dari API
+          });
+          
+        } catch (error) {
+          console.error('Error initializing page:', error);
+          document.getElementById('loading').innerHTML = 
+            '<p style="color:red;">Error memuat halaman: ' + error.message + '</p>';
+        }
+      }
+      
+      // Jalankan setelah DOM ready
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initPage);
+      } else {
+        initPage();
+      }
+      
+    })();
+  </script>
 </body>
 </html>
