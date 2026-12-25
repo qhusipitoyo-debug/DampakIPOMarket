@@ -1,6 +1,6 @@
 // cards-ui.js - Market Cards UI: tema dinamis + angka bergerak
-// Perbaikan: timezone label, DATA BASI, DXY -0.00, disclaimer non-indeks AS,
-// korelasi NASDAQ per pair, animasi angka bergerak
+// Fix: Real-time API data, timezone label, DATA BASI, DXY -0.00,
+// disclaimer non-indeks AS, korelasi NASDAQ per pair, animasi angka bergerak
 
 (function () {
   'use strict';
@@ -9,12 +9,12 @@
   // KONFIGURASI
   // =========================================================================
   const CONFIG = {
-    REFRESH_INTERVAL: 60000,       // 60 detik
-    STALE_THRESHOLD: 300000,       // 5 menit = basi
+    REFRESH_INTERVAL: 60000,
+    STALE_THRESHOLD: 300000,
     DECIMAL_PLACES: 2,
-    THEME_ROTATE_INTERVAL: 30000,  // Ganti tema tiap 30 detik (auto)
-    ANIMATION_DURATION: 800,       // durasi animasi angka (ms)
-    SPARKLINE_POINTS: 20
+    THEME_ROTATE_INTERVAL: 30000,
+    API_BASE: 'https://api.coingecko.com/api/v3',
+    STOCK_API: 'https://query1.finance.yahoo.com/v8/finance/chart'
   };
 
   // =========================================================================
@@ -34,17 +34,17 @@
   const US_INDEX_TICKERS = ['SPX', 'NDX', 'DJI', 'RUT'];
 
   // =========================================================================
-  // DATA PAIR (default, bisa dioverride dari API)
+  // DATA PAIR
   // =========================================================================
   const DEFAULT_PAIRS = [
-    { ticker: 'SPX', name: 'S&P 500', price: 6092.18, change: 0.45, signal: 'BUY' },
-    { ticker: 'NDX', name: 'NASDAQ 100', price: 21850.50, change: 0.72, signal: 'BUY' },
-    { ticker: 'DJI', name: 'Dow Jones', price: 43280.00, change: 0.28, signal: 'HOLD' },
-    { ticker: 'RUT', name: 'Russell 2000', price: 2280.45, change: -0.15, signal: 'SELL' },
-    { ticker: 'GOLD', name: 'Gold (XAU)', price: 2645.30, change: 0.32, signal: 'BUY' },
-    { ticker: 'BTC', name: 'Bitcoin', price: 104250.00, change: 1.25, signal: 'BUY' },
-    { ticker: 'ETH', name: 'Ethereum', price: 3850.00, change: 0.88, signal: 'BUY' },
-    { ticker: 'ANT', name: 'Antam Gold', price: 1520000, change: -0.05, signal: 'HOLD' }
+    { ticker: 'SPX', name: 'S&P 500', price: 0, change: 0, signal: 'HOLD', apiId: '^GSPC', source: 'yahoo' },
+    { ticker: 'NDX', name: 'NASDAQ 100', price: 0, change: 0, signal: 'HOLD', apiId: '^NDX', source: 'yahoo' },
+    { ticker: 'DJI', name: 'Dow Jones', price: 0, change: 0, signal: 'HOLD', apiId: '^DJI', source: 'yahoo' },
+    { ticker: 'RUT', name: 'Russell 2000', price: 0, change: 0, signal: 'HOLD', apiId: '^RUT', source: 'yahoo' },
+    { ticker: 'GOLD', name: 'Gold (XAU)', price: 0, change: 0, signal: 'HOLD', apiId: 'xau-usd', source: 'coingecko' },
+    { ticker: 'BTC', name: 'Bitcoin', price: 0, change: 0, signal: 'HOLD', apiId: 'bitcoin', source: 'coingecko' },
+    { ticker: 'ETH', name: 'Ethereum', price: 0, change: 0, signal: 'HOLD', apiId: 'ethereum', source: 'coingecko' },
+    { ticker: 'ANT', name: 'Antam Gold', price: 0, change: 0, signal: 'HOLD', apiId: null, source: 'manual' }
   ];
 
   // =========================================================================
@@ -52,21 +52,143 @@
   // =========================================================================
   let state = {
     pairs: JSON.parse(JSON.stringify(DEFAULT_PAIRS)),
-    lastUpdate: new Date(),
+    lastUpdate: null,
     dxyChange: 0.00,
     nasdaqSignal: 0.5,
     sentiment: {},
-    history: {} // riwayat untuk sparkline
+    history: {},
+    isLive: false
   };
 
-  // Inisialisasi history
   state.pairs.forEach(p => {
-    state.history[p.ticker] = Array.from({ length: CONFIG.SPARKLINE_POINTS }, () => p.price + (Math.random() - 0.5) * p.price * 0.002);
+    state.history[p.ticker] = [];
   });
 
-  // Cache perubahan terakhir yang ditampilkan (menghindari parse dari DOM)
-  let lastRenderedChange = {};
-  state.pairs.forEach(p => { lastRenderedChange[p.ticker] = p.change; });
+  // =========================================================================
+  // REAL-TIME DATA FETCHING
+  // =========================================================================
+
+  async function fetchCryptoPrices() {
+    try {
+      const ids = ['bitcoin', 'ethereum'].join(',');
+      const url = `${CONFIG.API_BASE}/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`;
+      const resp = await fetch(url);
+      const data = await resp.json();
+
+      if (data.bitcoin) {
+        const btc = state.pairs.find(p => p.ticker === 'BTC');
+        if (btc) {
+          btc.price = data.bitcoin.usd;
+          btc.change = data.bitcoin.usd_24h_change || 0;
+          btc.signal = btc.change > 0.5 ? 'BUY' : btc.change < -0.5 ? 'SELL' : 'HOLD';
+        }
+      }
+
+      if (data.ethereum) {
+        const eth = state.pairs.find(p => p.ticker === 'ETH');
+        if (eth) {
+          eth.price = data.ethereum.usd;
+          eth.change = data.ethereum.usd_24h_change || 0;
+          eth.signal = eth.change > 0.5 ? 'BUY' : eth.change < -0.5 ? 'SELL' : 'HOLD';
+        }
+      }
+
+      return true;
+    } catch (err) {
+      console.error('[cards-ui] Crypto API error:', err);
+      return false;
+    }
+  }
+
+  async function fetchStockPrices() {
+    const stockPairs = state.pairs.filter(p => p.source === 'yahoo' && p.apiId);
+    let success = false;
+
+    for (const pair of stockPairs) {
+      try {
+        const url = `${CONFIG.STOCK_API}/${encodeURIComponent(pair.apiId)}?interval=1d&range=1d`;
+        const resp = await fetch(url);
+        const data = await resp.json();
+
+        const result = data.chart?.result?.[0];
+        if (result?.meta) {
+          const meta = result.meta;
+          pair.price = meta.regularMarketPrice || pair.price;
+          const prevClose = meta.chartPreviousClose || meta.previousClose;
+          if (prevClose && prevClose > 0) {
+            pair.change = ((pair.price - prevClose) / prevClose) * 100;
+          }
+          pair.signal = pair.change > 0.3 ? 'BUY' : pair.change < -0.3 ? 'SELL' : 'HOLD';
+          success = true;
+        }
+      } catch (err) {
+        console.error(`[cards-ui] Yahoo API error for ${pair.ticker}:`, err);
+      }
+    }
+
+    return success;
+  }
+
+  async function fetchGoldPrice() {
+    try {
+      const url = `${CONFIG.API_BASE}/simple/price?ids=pax-gold&vs_currencies=usd&include_24hr_change=true`;
+      const resp = await fetch(url);
+      const data = await resp.json();
+
+      if (data['pax-gold']) {
+        const gold = state.pairs.find(p => p.ticker === 'GOLD');
+        if (gold) {
+          gold.price = data['pax-gold'].usd;
+          gold.change = data['pax-gold'].usd_24h_change || 0;
+          gold.signal = gold.change > 0.3 ? 'BUY' : gold.change < -0.3 ? 'SELL' : 'HOLD';
+          return true;
+        }
+      }
+      return false;
+    } catch (err) {
+      console.error('[cards-ui] Gold API error:', err);
+      return false;
+    }
+  }
+
+  async function fetchAllPrices() {
+    const results = await Promise.allSettled([
+      fetchCryptoPrices(),
+      fetchStockPrices(),
+      fetchGoldPrice()
+    ]);
+
+    const anySuccess = results.some(r => r.status === 'fulfilled' && r.value === true);
+    state.isLive = anySuccess;
+
+    if (anySuccess) {
+      state.lastUpdate = new Date();
+
+      // Update NASDAQ signal based on NDX change
+      const ndx = state.pairs.find(p => p.ticker === 'NDX');
+      if (ndx) {
+        state.nasdaqSignal = Math.max(-1, Math.min(1, ndx.change / 2));
+      }
+
+      // Calculate sentiment per pair
+      state.pairs.forEach(pair => {
+        if (pair.change > 0.5) state.sentiment[pair.ticker] = 0.5;
+        else if (pair.change < -0.5) state.sentiment[pair.ticker] = -0.5;
+        else state.sentiment[pair.ticker] = 0;
+      });
+
+      // Update history for sparklines
+      state.pairs.forEach(pair => {
+        if (!state.history[pair.ticker]) state.history[pair.ticker] = [];
+        state.history[pair.ticker].push(pair.price);
+        if (state.history[pair.ticker].length > 20) {
+          state.history[pair.ticker].shift();
+        }
+      });
+    }
+
+    return anySuccess;
+  }
 
   // =========================================================================
   // UTILITAS
@@ -105,13 +227,6 @@
     return normalized.toFixed(2);
   }
 
-  // Parse harga dari teks seperti "1.234,56" (format id-ID)
-  function parsePriceText(text) {
-    if (!text) return NaN;
-    var cleaned = String(text).replace(/\./g, '').replace(',', '.');
-    return parseFloat(cleaned);
-  }
-
   function isDataStale(lastUpdate) {
     if (!lastUpdate) return true;
     return (Date.now() - lastUpdate.getTime()) > CONFIG.STALE_THRESHOLD;
@@ -124,7 +239,6 @@
   const THEMES = ['indigo', 'ocean', 'sunset', 'forest'];
   let currentThemeIndex = 0;
   let autoTheme = true;
-  let themeRotateTimer = null;
 
   function setTheme(themeName) {
     document.documentElement.setAttribute('data-theme', themeName);
@@ -144,15 +258,10 @@
     }, 600);
   }
 
-  // Event listener tombol tema manual
   function initThemeSwitcher() {
     document.querySelectorAll('.theme-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
         autoTheme = false;
-        if (themeRotateTimer) {
-          clearInterval(themeRotateTimer);
-          themeRotateTimer = null;
-        }
         var theme = btn.getAttribute('data-theme');
         document.body.classList.add('theme-transitioning');
         setTheme(theme);
@@ -163,11 +272,7 @@
     });
   }
 
-  // Auto rotate tema (dimulai setelah init supaya tidak berputar sebelum render)
-  function startThemeRotation() {
-    if (themeRotateTimer) clearInterval(themeRotateTimer);
-    themeRotateTimer = setInterval(rotateTheme, CONFIG.THEME_ROTATE_INTERVAL);
-  }
+  setInterval(rotateTheme, CONFIG.THEME_ROTATE_INTERVAL);
 
   // =========================================================================
   // ANIMASI ANGKA BERGERAK
@@ -180,14 +285,10 @@
     function step(timestamp) {
       if (!startTime) startTime = timestamp;
       var progress = Math.min((timestamp - startTime) / duration, 1);
-      // Easing: ease-out cubic
       var eased = 1 - Math.pow(1 - progress, 3);
       var current = start + range * eased;
       element.textContent = formatNumber(current);
-
-      if (progress < 1) {
-        requestAnimationFrame(step);
-      }
+      if (progress < 1) requestAnimationFrame(step);
     }
 
     requestAnimationFrame(step);
@@ -203,10 +304,7 @@
       var eased = 1 - Math.pow(1 - progress, 3);
       var current = start + range * eased;
       element.textContent = formatPrice(current);
-
-      if (progress < 1) {
-        requestAnimationFrame(step);
-      }
+      if (progress < 1) requestAnimationFrame(step);
     }
 
     requestAnimationFrame(step);
@@ -214,7 +312,7 @@
 
   function flashDirection(element, oldVal, newVal) {
     element.classList.remove('animate-up', 'animate-down');
-    void element.offsetWidth; // Force reflow
+    void element.offsetWidth;
 
     if (newVal > oldVal) {
       element.classList.add('animate-up');
@@ -228,60 +326,16 @@
   }
 
   // =========================================================================
-  // SPARKLINE (Mini Chart)
+  // SPARKLINE
   // =========================================================================
 
-  function getAccentColor() {
-    var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-    return color || '#6366f1';
-  }
-
-  // Konversi hex (#rrggbb / #rrggbbaa) menjadi rgb(r,g,b,a)
-  function colorWithAlpha(color, alpha) {
-    var hex = color.trim();
-    if (hex.charAt(0) === '#') {
-      var h = hex.slice(1);
-      if (h.length === 3) {
-        h = h.split('').map(function (c) { return c + c; }).join('');
-      }
-      var num = parseInt(h.length >= 6 ? h.slice(0, 6) : h + '000000'.slice(h.length), 16);
-      if (!isNaN(num)) {
-        var r = (num >> 16) & 255;
-        var g = (num >> 8) & 255;
-        var b = num & 255;
-        return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
-      }
-    }
-    // Fallback: jika sudah rgb()/rgba()
-    if (hex.indexOf('rgb') === 0) {
-      return hex.replace('rgb(', 'rgba(').replace(')', ',' + alpha + ')');
-    }
-    return hex;
-  }
-
-  function setupCanvasSize(canvas) {
-    var dpr = window.devicePixelRatio || 1;
-    var cssW = canvas.offsetWidth || canvas.parentElement.offsetWidth || 200;
-    var cssH = canvas.offsetHeight || 40;
-    canvas.width = Math.max(1, Math.round(cssW * dpr));
-    canvas.height = Math.max(1, Math.round(cssH * dpr));
-    canvas.style.width = cssW + 'px';
-    canvas.style.height = cssH + 'px';
-    var ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx: ctx, w: cssW, h: cssH };
-  }
-
   function drawSparkline(canvas, data, color) {
-    if (!canvas) return;
-    var setup = setupCanvasSize(canvas);
-    var ctx = setup.ctx;
-    var w = setup.w;
-    var h = setup.h;
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width = canvas.offsetWidth * 2;
+    var h = canvas.height = canvas.offsetHeight * 2;
 
     ctx.clearRect(0, 0, w, h);
-
-    if (!data || data.length < 2) return;
+    if (data.length < 2) return;
 
     var min = Math.min.apply(null, data);
     var max = Math.max.apply(null, data);
@@ -289,9 +343,8 @@
 
     ctx.beginPath();
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
 
     for (var i = 0; i < data.length; i++) {
       var x = (i / (data.length - 1)) * w;
@@ -302,9 +355,8 @@
 
     ctx.stroke();
 
-    // Fill gradient (warna valid, mendukung hex maupun rgb)
     var gradient = ctx.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, colorWithAlpha(color, 0.3));
+    gradient.addColorStop(0, color.replace(')', ', 0.3)').replace('rgb', 'rgba'));
     gradient.addColorStop(1, 'rgba(0,0,0,0)');
 
     ctx.lineTo(w, h);
@@ -331,7 +383,7 @@
 
     var stale = isDataStale(state.lastUpdate);
 
-    if (stale) {
+    if (stale || !state.isLive) {
       el.className = 'data-status stale';
       el.textContent = 'DATA BASI (>' + (CONFIG.STALE_THRESHOLD / 60000) + ' menit)';
     } else {
@@ -370,9 +422,6 @@
     var nasdaqCorr = NASDAQ_CORRELATION[pair.ticker] || 0.5;
     var nasdaqContrib = normalizeZero(state.nasdaqSignal * nasdaqCorr);
 
-    var changeClass = pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral';
-    var changeText = (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%';
-
     return (
       '<div class="market-card" data-ticker="' + pair.ticker + '">' +
         '<div class="card-header">' +
@@ -386,7 +435,9 @@
           '</div>' +
           '<div class="value-item">' +
             '<div class="label">Perubahan %</div>' +
-            '<div class="number ' + changeClass + '" id="change-' + pair.ticker + '">' + changeText + '</div>' +
+            '<div class="number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral') + '" id="change-' + pair.ticker + '">' +
+              (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%' +
+            '</div>' +
           '</div>' +
           '<div class="value-item">' +
             '<div class="label">NASDAQ Korelasi</div>' +
@@ -411,16 +462,6 @@
     );
   }
 
-  function renderSparklines() {
-    state.pairs.forEach(function (pair) {
-      var canvas = document.getElementById('spark-' + pair.ticker);
-      if (canvas) {
-        var data = state.history[pair.ticker] || [];
-        drawSparkline(canvas, data, getAccentColor());
-      }
-    });
-  }
-
   function renderCards() {
     var grid = document.getElementById('cardsGrid');
     if (!grid) return;
@@ -428,19 +469,18 @@
     var html = state.pairs.map(createCardHTML).join('');
     grid.innerHTML = html;
 
-    // Sinkronkan cache perubahan dengan yang baru dirender
     state.pairs.forEach(function (pair) {
-      lastRenderedChange[pair.ticker] = pair.change;
-    });
-
-    // Render sparklines setelah elemen ada di DOM (ukuran sudah bisa diukur)
-    requestAnimationFrame(function () {
-      renderSparklines();
+      var canvas = document.getElementById('spark-' + pair.ticker);
+      if (canvas) {
+        var data = state.history[pair.ticker] || [];
+        var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+        drawSparkline(canvas, data, color);
+      }
     });
   }
 
   // =========================================================================
-  // UPDATE ANGKA BERGERAK (tanpa render ulang DOM)
+  // UPDATE ANGKA BERGERAK
   // =========================================================================
 
   function updateValuesAnimated() {
@@ -450,26 +490,20 @@
       var contribEl = document.getElementById('contrib-' + pair.ticker);
 
       if (priceEl) {
-        var oldPrice = parsePriceText(priceEl.textContent);
-        if (isNaN(oldPrice)) oldPrice = pair.price;
+        var oldPrice = parseFloat(priceEl.textContent.replace(/,/g, '')) || pair.price;
         flashDirection(priceEl, oldPrice, pair.price);
-        animatePrice(priceEl, oldPrice, pair.price, CONFIG.ANIMATION_DURATION);
+        animatePrice(priceEl, oldPrice, pair.price, 800);
       }
 
       if (changeEl) {
-        var oldChange = lastRenderedChange[pair.ticker];
-        if (typeof oldChange !== 'number' || isNaN(oldChange)) oldChange = pair.change;
+        var oldChange = parseFloat(changeEl.textContent) || pair.change;
         var newChangeText = (pair.change > 0 ? '+' : '') + formatNumber(pair.change) + '%';
-        var newChangeClass = 'number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral');
-
         flashDirection(changeEl, oldChange, pair.change);
 
         setTimeout(function () {
           changeEl.textContent = newChangeText;
-          changeEl.className = newChangeClass;
+          changeEl.className = 'number ' + (pair.change > 0 ? 'positive' : pair.change < 0 ? 'negative' : 'neutral');
         }, 400);
-
-        lastRenderedChange[pair.ticker] = pair.change;
       }
 
       if (contribEl) {
@@ -478,91 +512,53 @@
         contribEl.textContent = formatNumber(newContrib);
       }
 
-      // Update sparkline history
-      if (!state.history[pair.ticker]) state.history[pair.ticker] = [];
-      state.history[pair.ticker].push(pair.price);
-      if (state.history[pair.ticker].length > CONFIG.SPARKLINE_POINTS) {
-        state.history[pair.ticker].shift();
-      }
-
-      // Redraw sparkline
       var canvas = document.getElementById('spark-' + pair.ticker);
       if (canvas) {
-        drawSparkline(canvas, state.history[pair.ticker], getAccentColor());
+        var color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+        drawSparkline(canvas, state.history[pair.ticker] || [], color);
       }
     });
-  }
-
-  // =========================================================================
-  // SIMULASI DATA (ganti dengan API call asli)
-  // =========================================================================
-
-  function simulateDataUpdate() {
-    state.pairs.forEach(function (pair) {
-      var volatility = pair.price * 0.001; // 0.1% random move
-      var move = (Math.random() - 0.48) * volatility; // Slight bias up
-      pair.price = normalizeZero(pair.price + move);
-      pair.change = normalizeZero(pair.change + (Math.random() - 0.5) * 0.1);
-    });
-
-    // Update DXY
-    state.dxyChange = normalizeZero(state.dxyChange + (Math.random() - 0.5) * 0.05);
-
-    // Update NASDAQ signal
-    state.nasdaqSignal = normalizeZero(
-      Math.max(-1, Math.min(1, state.nasdaqSignal + (Math.random() - 0.5) * 0.1))
-    );
-
-    state.lastUpdate = new Date();
   }
 
   // =========================================================================
   // MAIN LOOP
   // =========================================================================
 
-  function tick() {
-    simulateDataUpdate();
+  async function tick() {
+    await fetchAllPrices();
     updateValuesAnimated();
     renderTimeDisplay();
     renderDataStatus();
   }
 
-  // Gambar ulang sparkline saat ukuran layar berubah
-  window.addEventListener('resize', function () {
-    renderSparklines();
-  });
-
   // =========================================================================
   // INIT
   // =========================================================================
 
-  function init() {
-    console.log('[cards-ui.js] Init - Market Cards + Tema Dinamis');
+  async function init() {
+    console.log('[cards-ui.js] Init - Market Cards + Real-Time Data');
 
-    // Init theme switcher
     initThemeSwitcher();
 
-    // Render awal
+    // Initial fetch
+    await fetchAllPrices();
     renderCards();
     renderTimeDisplay();
     renderDataStatus();
 
-    // Update angka tiap 3 detik (animasi)
+    // Update angka + data tiap 3 detik
     setInterval(tick, 3000);
 
-    // Full refresh tiap 60 detik (status bar saja, hindari flicker kartu)
+    // Full re-render tiap 60 detik
     setInterval(function () {
+      renderCards();
       renderTimeDisplay();
       renderDataStatus();
     }, CONFIG.REFRESH_INTERVAL);
 
-    // Mulai rotasi tema otomatis setelah semua siap
-    startThemeRotation();
-
     console.log('[cards-ui.js] Ready. Refresh: ' + CONFIG.REFRESH_INTERVAL + 'ms');
   }
 
-  // Jalankan
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {
