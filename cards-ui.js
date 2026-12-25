@@ -13,7 +13,7 @@
     DECIMAL_PLACES: 2,
     THEME_ROTATE_INTERVAL: 30000,
     TWELVE_DATA_API: 'https://api.twelvedata.com',
-    TWELVE_DATA_KEY: 'demo',
+    TWELVE_DATA_KEY: '2c23746a1ee34688a7ea376732c32609',
     COINGECKO_API: 'https://api.coingecko.com/api/v3',
     ATR_MULTIPLIER_TP: 2.5,
     ATR_MULTIPLIER_SL: 1.5,
