@@ -101,12 +101,54 @@
     return ema;
   }
 
+  // ===== MARKET ANALYSIS (applied from finance-skills: stock-correlation + stock-liquidity) =====
+  function calcReturns(prices) {
+    const out = [];
+    for (let i = 1; i < prices.length; i++) {
+      const prev = prices[i - 1], cur = prices[i];
+      if (prev) out.push((cur - prev) / prev);
+    }
+    return out;
+  }
+  function calcStd(xs) {
+    if (xs.length < 2) return 0;
+    const m = xs.reduce((a,b)=>a+b,0) / xs.length;
+    return Math.sqrt(xs.reduce((a,b)=>a + (b-m)*(b-m),0) / (xs.length - 1));
+  }
+  function calcCorrelation(xs, ys) {
+    const n = Math.min(xs.length, ys.length);
+    if (n < 5) return null;
+    const x = xs.slice(-n), y = ys.slice(-n);
+    const mx = x.reduce((a,b)=>a+b,0)/n, my = y.reduce((a,b)=>a+b,0)/n;
+    let num=0,dx=0,dy=0;
+    for (let i=0;i<n;i++){ const a=x[i]-mx,b=y[i]-my; num+=a*b; dx+=a*a; dy+=b*b; }
+    const den = Math.sqrt(dx*dy);
+    return den === 0 ? null : +(num/den).toFixed(3);
+  }
+  function analyzeMarket(pair) {
+    const prices = state.priceHistory[pair.ticker] || [];
+    const rets = calcReturns(prices);
+    const volDaily = calcStd(rets);
+    const volAnnPct = +(volDaily * Math.sqrt(252) * 100).toFixed(2);
+    // liquidity proxy: based on available history depth + price stability (no volume feed for all assets)
+    const depth = prices.length;
+    const liquidityScore = Math.max(0, Math.min(100, Math.round((Math.min(depth, 60) / 60) * 70 + Math.max(0, 30 - volAnnPct) )));
+    const liquidity = liquidityScore >= 65 ? 'HIGH' : liquidityScore >= 40 ? 'MEDIUM' : 'LOW';
+    const risk = (volAnnPct > 80 || liquidity === 'LOW') ? 'HIGH' : (volAnnPct > 40 || liquidity === 'MEDIUM') ? 'MEDIUM' : 'LOW';
+    // correlation vs BTC (or SPX for BTC)
+    const benchTicker = pair.ticker === 'BTC' ? 'SPX' : 'BTC';
+    const bench = calcReturns(state.priceHistory[benchTicker] || []);
+    const corr = calcCorrelation(rets, bench);
+    return { volAnnPct, liquidity, liquidityScore, risk, corr, benchTicker };
+  }
+
   // ===== SIGNAL GENERATION =====
   function generateSignal(pair) {
     const prices = state.priceHistory[pair.ticker] || [];
     pair.atr = prices.length > 14 ? calculateATR(prices) : pair.price * 0.02;
     const ema20 = prices.length >= 20 ? calculateEMA(prices, 20) : pair.price;
     const ema50 = prices.length >= 50 ? calculateEMA(prices, 50) : ema20;
+    pair.analysis = analyzeMarket(pair);
 
     let signal = 'HOLD', entry = pair.price, tp = 0, sl = 0, locked = false, expiredDate = null;
 
@@ -124,6 +166,15 @@
       locked = true;
       const exp = new Date(); exp.setDate(exp.getDate() + CONFIG.SIGNAL_EXPIRY_DAYS);
       expiredDate = exp.toISOString();
+    }
+
+    // Risk filter (finance-skills stock-liquidity / risk): don't keep active lock on HIGH risk
+    if (locked && pair.analysis && pair.analysis.risk === 'HIGH') {
+      pair.riskNote = 'HIGH risk (vol/likuiditas) — sinyal butuh konfirmasi';
+      // keep signal visible but mark as not locked/confirmed
+      locked = false;
+    } else {
+      pair.riskNote = '';
     }
 
     // Check expiry
@@ -170,7 +221,7 @@
     }
 
     // Generate signals
-    state.pairs.forEach(pair => { if (pair.price > 0) generateSignal(pair); });
+    state.pairs.forEach(pair => { generateSignal(pair); });
 
     if (success) { state.isLive = true; state.lastUpdate = new Date(); }
     renderCards();
@@ -266,9 +317,27 @@
               </div>
             </div>
           </div>` : ''}
+          <div class="trade-levels" style="margin-top:8px">
+            <div class="level-title"><span>&#x1F9E0;</span> Market Analysis (finance-skills)</div>
+            <div class="levels-grid">
+              <div class="level-item">
+                <div class="lv-label">Volatilitas (ann.)</div>
+                <div class="lv-value">${pair.analysis ? pair.analysis.volAnnPct.toFixed(2) + '%' : 'n/a'}</div>
+              </div>
+              <div class="level-item">
+                <div class="lv-label">Likuiditas / Risk</div>
+                <div class="lv-value" style="color:${pair.analysis && pair.analysis.risk==='HIGH' ? 'var(--negative)' : pair.analysis && pair.analysis.risk==='MEDIUM' ? '#f59e0b' : 'var(--positive)'}">${pair.analysis ? (pair.analysis.liquidity + ' / ' + pair.analysis.risk) : 'n/a'}</div>
+              </div>
+              <div class="level-item">
+                <div class="lv-label">Korelasi vs ${pair.analysis ? pair.analysis.benchTicker : 'BTC'}</div>
+                <div class="lv-value">${pair.analysis && pair.analysis.corr !== null ? pair.analysis.corr : 'n/a'}</div>
+              </div>
+            </div>
+            ${pair.riskNote ? `<div class="expiry-info" style="color:var(--negative)">${pair.riskNote}</div>` : ''}
+          </div>
           <div class="position-status ${pair.locked ? 'locked' : 'free'}">
             <span class="lock-icon">${pair.locked ? '&#x1F512;' : '&#x1F513;'}</span>
-            <span>${pair.locked ? 'Posisi Terkunci - Sinyal Aktif' : 'Menunggu Sinyal Baru'}</span>
+            <span>${pair.locked ? 'Posisi Terkunci - Sinyal Aktif' : (pair.riskNote ? pair.riskNote : 'Menunggu Sinyal Baru')}</span>
           </div>
           ${pair.expiredDate ? `
           <div class="expiry-info">
