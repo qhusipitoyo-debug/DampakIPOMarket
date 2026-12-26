@@ -150,7 +150,7 @@
 
   async function fetchBinancePrice(symbol) {
     // symbol e.g. BTCUSDT
-    const url = `https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(symbol)}`;
+    const url = `https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${encodeURIComponent(symbol)}`;
     const data = await fetchJson(url);
     const price = Number(data.lastPrice);
     const change = Number(data.priceChangePercent);
