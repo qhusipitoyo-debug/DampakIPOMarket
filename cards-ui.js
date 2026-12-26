@@ -122,9 +122,10 @@
       symbols: { tickers: ['SP:SPX', 'NASDAQ:NDX', 'DJ:DJI', 'TVC:RUT'], query: { types: [] } },
       columns: ['close', 'change', 'change_abs']
     };
+    // content-type text/plain avoids CORS preflight (TradingView allows only Referer,Accept)
     const resp = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(10000)
     });
