@@ -219,9 +219,13 @@
   // ===== SIGNAL GENERATION =====
   function generateSignal(pair) {
     const prices = state.priceHistory[pair.ticker] || [];
-    pair.atr = prices.length > 14 ? calculateATR(prices) : (pair.price * 0.02 || 0);
+    pair.atr = prices.length > 5 ? calculateATR(prices, Math.min(14, prices.length - 1)) : (pair.price * 0.01 || 0);
+    if (!(pair.atr > 0)) pair.atr = pair.price * 0.01 || 0;
     const ema20 = prices.length >= 20 ? calculateEMA(prices, 20) : pair.price;
     const ema50 = prices.length >= 50 ? calculateEMA(prices, 50) : ema20;
+    // Sebelum histori cukup untuk EMA20/EMA50, pakai momentum 24h + ATR agar sinyal tetap terbentuk
+    const trendUp = prices.length >= 20 ? (ema20 > ema50) : (pair.change > 0.3);
+    const trendDown = prices.length >= 20 ? (ema20 < ema50) : (pair.change < -0.3);
     pair.analysis = analyzeMarket(pair);
 
     // Jika sudah ada sinyal terkunci dan belum expired, pertahankan entry/TP/SL (entry terkunci)
@@ -240,14 +244,14 @@
 
     let signal = 'HOLD', entry = pair.price, tp = 0, sl = 0, locked = false, expiredDate = null;
 
-    if (ema20 > ema50 && pair.change > 0.3) {
+    if (trendUp && pair.change > 0.3) {
       signal = 'BUY'; entry = pair.price;
       tp = entry + pair.atr * CONFIG.ATR_MULTIPLIER_TP;
       sl = entry - pair.atr * CONFIG.ATR_MULTIPLIER_SL;
       locked = true;
       const exp = new Date(); exp.setDate(exp.getDate() + CONFIG.SIGNAL_EXPIRY_DAYS);
       expiredDate = exp.toISOString();
-    } else if (ema20 < ema50 && pair.change < -0.3) {
+    } else if (trendDown && pair.change < -0.3) {
       signal = 'SELL'; entry = pair.price;
       tp = entry - pair.atr * CONFIG.ATR_MULTIPLIER_TP;
       sl = entry + pair.atr * CONFIG.ATR_MULTIPLIER_SL;
