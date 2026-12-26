@@ -5,8 +5,8 @@
   'use strict';
 
   const CONFIG = {
-    REFRESH_INTERVAL: 60000,
-    STALE_THRESHOLD: 300000,
+    REFRESH_INTERVAL: 30000,
+    STALE_THRESHOLD: 120000,
     DECIMAL_PLACES: 2,
     THEME_ROTATE_INTERVAL: 30000,
     TWELVE_DATA_API: 'https://api.twelvedata.com',
@@ -185,10 +185,24 @@
   // ===== SIGNAL GENERATION =====
   function generateSignal(pair) {
     const prices = state.priceHistory[pair.ticker] || [];
-    pair.atr = prices.length > 14 ? calculateATR(prices) : pair.price * 0.02;
+    pair.atr = prices.length > 14 ? calculateATR(prices) : (pair.price * 0.02 || 0);
     const ema20 = prices.length >= 20 ? calculateEMA(prices, 20) : pair.price;
     const ema50 = prices.length >= 50 ? calculateEMA(prices, 50) : ema20;
     pair.analysis = analyzeMarket(pair);
+
+    // Jika sudah ada sinyal terkunci dan belum expired, pertahankan entry/TP/SL (entry terkunci)
+    if (pair.locked && pair.expiredDate && new Date(pair.expiredDate) > new Date() && (pair.signal === 'BUY' || pair.signal === 'SELL')) {
+      // update hanya analisis/harga realtime, jangan ubah entry/TP/SL
+      return;
+    }
+
+    // Jika expired
+    if (pair.expiredDate && new Date(pair.expiredDate) <= new Date()) {
+      pair.locked = false;
+      pair.signal = 'EXPIRED';
+      // biarkan entry/tp/sl terakhir tampil sebagai riwayat
+      return;
+    }
 
     let signal = 'HOLD', entry = pair.price, tp = 0, sl = 0, locked = false, expiredDate = null;
 
@@ -208,11 +222,12 @@
       expiredDate = exp.toISOString();
     }
 
-    // Risk filter (finance-skills stock-liquidity / risk): don't keep active lock on HIGH risk
+    // Risk filter (finance-skills stock-liquidity / risk): flag HIGH risk but keep entry visible
     if (locked && pair.analysis && pair.analysis.risk === 'HIGH') {
-      pair.riskNote = 'HIGH risk (vol/likuiditas) — sinyal butuh konfirmasi';
-      // keep signal visible but mark as not locked/confirmed
-      locked = false;
+      pair.riskNote = 'HIGH risk (vol/likuiditas) — konfirmasi ekstra disarankan';
+      // tetap tampilkan entry/TP/SL, tapi status watch
+      // locked tetap true agar entry tidak berubah-ubah; user minta entry terkunci
+      pair.locked = locked;
     } else {
       pair.riskNote = '';
     }
@@ -317,6 +332,20 @@
     return t + ' (UTC' + (off>=0?'+':'') + off + ')';
   }
 
+  function formatCountdown(expiredDate) {
+    if (!expiredDate) return '';
+    const diff = new Date(expiredDate).getTime() - Date.now();
+    if (diff <= 0) return 'Expired';
+    const h = Math.floor(diff / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    if (h >= 24) {
+      const d = Math.floor(h / 24); const rh = h % 24;
+      return `${d}h ${rh}j ${m}m lagi`;
+    }
+    return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')} lagi`;
+  }
+
   function getSentimentClass(change) {
     if (change > 0.3) return 'bullish';
     if (change < -0.3) return 'bearish';
@@ -365,25 +394,30 @@
               <div class="number" style="color:${getSignalColor(pair.signal)}">${pair.signal}</div>
             </div>
           </div>
-          ${pair.locked || pair.signal !== 'HOLD' ? `
+          ${(pair.signal === 'BUY' || pair.signal === 'SELL' || pair.locked) ? `
           <div class="trade-levels">
             <div class="level-title">
-              <span>&#x1F4CA;</span> Level Trading (Entry / TP / SL)
+              <span>&#x1F4CA;</span> Entry Terkunci ${pair.signal} (TP / SL)
+              <span style="margin-left:auto;font-size:11px;color:var(--text-secondary)">${pair.locked ? '&#x1F512; LOCKED' : '&#x1F513; WATCH'}</span>
             </div>
             <div class="levels-grid">
               <div class="level-item entry-lv">
-                <div class="lv-label">Entry</div>
+                <div class="lv-label">Entry (${pair.signal})</div>
                 <div class="lv-value">${formatPrice(pair.entry)}</div>
               </div>
               <div class="level-item tp-lv">
-                <div class="lv-label">Take Profit</div>
+                <div class="lv-label">Take Profit (TP)</div>
                 <div class="lv-value" style="color:var(--positive)">${formatPrice(pair.tp)}</div>
               </div>
               <div class="level-item sl-lv">
-                <div class="lv-label">Stop Loss</div>
+                <div class="lv-label">Stop Loss (SL)</div>
                 <div class="lv-value" style="color:var(--negative)">${formatPrice(pair.sl)}</div>
               </div>
             </div>
+            ${pair.expiredDate ? `<div class="expiry-info" style="margin-top:8px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <span>&#x23F3; Expired: ${new Date(pair.expiredDate).toLocaleString('id-ID', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</span>
+              <b style="color:var(--accent)">${formatCountdown(pair.expiredDate)}</b>
+            </div>` : ''}
           </div>` : ''}
           <div class="trade-levels" style="margin-top:8px">
             <div class="level-title"><span>&#x1F9E0;</span> Market Analysis (finance-skills)</div>
@@ -407,10 +441,7 @@
             <span class="lock-icon">${pair.locked ? '&#x1F512;' : '&#x1F513;'}</span>
             <span>${pair.locked ? 'Posisi Terkunci - Sinyal Aktif' : (pair.riskNote ? pair.riskNote : 'Menunggu Sinyal Baru')}</span>
           </div>
-          ${pair.expiredDate ? `
-          <div class="expiry-info">
-            Expired: ${new Date(pair.expiredDate).toLocaleDateString('id-ID', { day:'numeric', month:'short', year:'numeric' })}
-          </div>` : ''}
+
         </div>`;
     }).join('');
   }
@@ -475,13 +506,13 @@
     // Auto rotate theme
     setInterval(rotateTheme, CONFIG.THEME_ROTATE_INTERVAL);
 
-    // Clock update
-    setInterval(updateStatusBar, 1000);
+    // Clock update + live countdown refresh
+    setInterval(() => { updateStatusBar(); renderCards(); }, 1000);
 
     // Initial fetch
     fetchAllPrices();
 
-    // Periodic refresh
+    // Periodic refresh (realtime polling)
     setInterval(fetchAllPrices, CONFIG.REFRESH_INTERVAL);
 
     console.log('[cards-ui] Ready.');
