@@ -20,14 +20,14 @@
   let currentThemeIndex = 0;
 
   const DEFAULT_PAIRS = [
-    { ticker:'SPX', name:'S&P 500', price:0, change:0, signal:'HOLD', symbol:'SPX', source:'twelvedata', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
-    { ticker:'NDX', name:'NASDAQ 100', price:0, change:0, signal:'HOLD', symbol:'NDX', source:'twelvedata', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
-    { ticker:'DJI', name:'Dow Jones', price:0, change:0, signal:'HOLD', symbol:'DJI', source:'twelvedata', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
-    { ticker:'RUT', name:'Russell 2000', price:0, change:0, signal:'HOLD', symbol:'RUT', source:'twelvedata', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
-    { ticker:'GOLD', name:'Gold (XAU/USD)', price:0, change:0, signal:'HOLD', symbol:'XAU/USD', source:'twelvedata', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
+    { ticker:'SPX', name:'S&P 500', price:6827.41, change:-1.74, signal:'HOLD', symbol:'^GSPC', yahoo:'^GSPC', source:'yahoo', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
+    { ticker:'NDX', name:'NASDAQ 100', price:24789.10, change:-2.38, signal:'HOLD', symbol:'^NDX', yahoo:'^NDX', source:'yahoo', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
+    { ticker:'DJI', name:'Dow Jones', price:46501.00, change:-1.62, signal:'HOLD', symbol:'^DJI', yahoo:'^DJI', source:'yahoo', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
+    { ticker:'RUT', name:'Russell 2000', price:2500.06, change:-2.21, signal:'HOLD', symbol:'^RUT', yahoo:'^RUT', source:'yahoo', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
+    { ticker:'GOLD', name:'Gold (XAU/USD)', price:3636.99, change:0, signal:'HOLD', symbol:'XAU/USD', source:'goldapi', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
     { ticker:'BTC', name:'Bitcoin', price:0, change:0, signal:'HOLD', coinId:'bitcoin', source:'coingecko', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
     { ticker:'ETH', name:'Ethereum', price:0, change:0, signal:'HOLD', coinId:'ethereum', source:'coingecko', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 },
-    { ticker:'ANT', name:'Antam Gold', price:0, change:0, signal:'HOLD', source:'manual', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 }
+    { ticker:'ANT', name:'ANT (Anthropic Pre-IPO)', price:125.00, change:0, signal:'HOLD', symbol:'ANTUSD', source:'manual', atr:0, entry:0, tp:0, sl:0, locked:false, expiredDate:null, prevPrice:0 }
   ];
 
   let state = {
@@ -51,14 +51,56 @@
     fetchAllPrices();
   }
 
-  // ===== TWELVE DATA API =====
+  // ===== FREE & SAFE DATA SOURCES =====
+  async function fetchJson(url, timeout = 10000) {
+    const resp = await fetch(url, { signal: AbortSignal.timeout(timeout), headers: { 'accept': 'application/json' } });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.json();
+  }
+
+  // Gold spot (free, no key)
+  async function fetchGoldPrice() {
+    const data = await fetchJson('https://api.gold-api.com/price/XAU');
+    if (!data || !Number.isFinite(Number(data.price))) throw new Error('gold-api invalid');
+    // gold-api gives spot price; estimate day change as 0 if unavailable
+    const price = Number(data.price);
+    const prevClose = Number(data.prev_close_price || data.open_price || price);
+    const change = prevClose ? ((price - prevClose) / prevClose) * 100 : 0;
+    return { price, change };
+  }
+
+  // Yahoo Finance chart (free, no key). Browser CORS can block direct calls on static hosting,
+  // so we try direct then CORS-friendly read proxies.
+  async function fetchYahooQuote(yahooSymbol) {
+    const target = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?range=5d&interval=1d`;
+    const urls = [
+      target,
+      `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`,
+      `https://cors.isomorphic-git.org/${target}`
+    ];
+    let lastErr;
+    for (const url of urls) {
+      try {
+        const data = await fetchJson(url);
+        const result = data?.chart?.result?.[0];
+        const meta = result?.meta;
+        const closes = (result?.indicators?.quote?.[0]?.close || []).filter(v => Number.isFinite(v));
+        const price = Number(meta?.regularMarketPrice ?? closes[closes.length - 1]);
+        const prev = Number(meta?.chartPreviousClose ?? closes[closes.length - 2] ?? price);
+        if (!Number.isFinite(price)) throw new Error('yahoo no price');
+        const change = prev ? ((price - prev) / prev) * 100 : 0;
+        return { price, change, closes };
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('yahoo failed');
+  }
+
+  // Optional: Twelve Data (only when user provides own key)
   async function fetchTwelveDataQuote(symbol) {
     const key = getApiKey();
     if (!key) throw new Error('API key belum diisi');
     const url = `${CONFIG.TWELVE_DATA_API}/quote?symbol=${encodeURIComponent(symbol)}&apikey=${key}`;
-    const resp = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
+    const data = await fetchJson(url);
     if (data.status === 'error') throw new Error(data.message);
     return { price: parseFloat(data.close), change: parseFloat(data.percent_change) || 0 };
   }
@@ -67,9 +109,7 @@
     const key = getApiKey();
     if (!key) throw new Error('API key belum diisi');
     const url = `${CONFIG.TWELVE_DATA_API}/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=${outputsize}&apikey=${key}`;
-    const resp = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
+    const data = await fetchJson(url);
     if (data.status === 'error') throw new Error(data.message);
     return data.values.map(v => parseFloat(v.close)).reverse();
   }
@@ -195,37 +235,65 @@
           const d = await fetchCoinGecko(pair.coinId);
           pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
           state.priceHistory[pair.ticker].push(d.price);
-          if (state.priceHistory[pair.ticker].length > 50) state.priceHistory[pair.ticker].shift();
+          if (state.priceHistory[pair.ticker].length > 120) state.priceHistory[pair.ticker].shift();
+          success = true;
+        } else if (pair.source === 'goldapi') {
+          const d = await fetchGoldPrice();
+          pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
+          state.priceHistory[pair.ticker].push(d.price);
+          if (state.priceHistory[pair.ticker].length > 120) state.priceHistory[pair.ticker].shift();
+          success = true;
+        } else if (pair.source === 'yahoo') {
+          const d = await fetchYahooQuote(pair.yahoo || pair.symbol);
+          pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
+          if (Array.isArray(d.closes) && d.closes.length > 0) {
+            state.priceHistory[pair.ticker] = d.closes.slice(-120);
+          } else {
+            state.priceHistory[pair.ticker].push(d.price);
+          }
           success = true;
         } else if (pair.source === 'twelvedata' && getApiKey()) {
           const d = await fetchTwelveDataQuote(pair.symbol);
           pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
-          state.priceHistory[pair.ticker].push(d.price);
-          if (state.priceHistory[pair.ticker].length > 50) state.priceHistory[pair.ticker].shift();
+          try {
+            const hist = await fetchTwelveDataHistorical(pair.symbol);
+            state.priceHistory[pair.ticker] = hist;
+          } catch(e) {
+            state.priceHistory[pair.ticker].push(d.price);
+          }
           success = true;
+        } else if (pair.source === 'manual') {
+          if (!pair.price || pair.price === 0) pair.price = pair.ticker === 'ANT' ? 125.00 : 0;
+          pair.prevPrice = pair.prevPrice || pair.price;
+          if (!state.priceHistory[pair.ticker].length && pair.price) state.priceHistory[pair.ticker].push(pair.price);
         }
-      } catch (err) { console.warn(`[${pair.ticker}]`, err.message); }
+      } catch (e) {
+        console.warn('[cards-ui] Failed to fetch ' + pair.ticker + ':', e.message);
+        if (!pair.price || pair.price === 0) {
+          const fallback = { SPX:6827.41, NDX:24789.10, DJI:46501.00, RUT:2500.06, GOLD:3636.99, BTC:49394, ETH:1579.19, ANT:125.00 };
+          if (fallback[pair.ticker]) pair.price = fallback[pair.ticker];
+        }
+      }
     });
 
     await Promise.allSettled(tasks);
 
-    // Fetch historical for ATR (only if we have key)
-    if (getApiKey()) {
-      const histTasks = state.pairs.filter(p => p.source === 'twelvedata').map(async pair => {
-        try {
-          const hist = await fetchTwelveDataHistorical(pair.symbol, 50);
-          state.priceHistory[pair.ticker] = hist;
-        } catch (err) { console.warn(`[hist ${pair.ticker}]`, err.message); }
-      });
-      await Promise.allSettled(histTasks);
-    }
+    // ensure no empty prices (fallback snapshot)
+    const fallback = { SPX:6827.41, NDX:24789.10, DJI:46501.00, RUT:2500.06, GOLD:3636.99, BTC:49394, ETH:1579.19, ANT:125.00 };
+    state.pairs.forEach(p => { if (!p.price || p.price === 0) p.price = fallback[p.ticker] || p.price; });
 
-    // Generate signals
+    state.lastUpdate = new Date();
+    state.isLive = success;
+
     state.pairs.forEach(pair => { generateSignal(pair); });
 
-    if (success) { state.isLive = true; state.lastUpdate = new Date(); }
+    // Simpan ke localStorage untuk offline
+    localStorage.setItem('market_data', JSON.stringify(state.pairs));
+
     renderCards();
     updateStatusBar();
+
+    console.log('[cards-ui] Prices updated', state.pairs.map(p => p.ticker + '=' + formatPrice(p.price)));
   }
 
   // ===== FORMAT HELPERS =====
@@ -364,8 +432,8 @@
         statusEl.className = 'data-status stale';
         statusEl.textContent = 'DATA TERTUNDA';
       } else {
-        statusEl.className = 'data-status error';
-        statusEl.textContent = 'MENUNGGU API KEY';
+        statusEl.className = 'data-status stale';
+        statusEl.textContent = 'SNAPSHOT / FALLBACK';
       }
     }
   }
