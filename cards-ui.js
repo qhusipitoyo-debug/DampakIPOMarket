@@ -115,6 +115,28 @@
     return data.values.map(v => parseFloat(v.close)).reverse();
   }
 
+  // ===== TRADINGVIEW SCANNER (gratis, tanpa key, CORS-friendly di GitHub Pages) =====
+  async function fetchTradingViewIndices() {
+    const url = 'https://scanner.tradingview.com/global/scan';
+    const body = {
+      symbols: { tickers: ['SP:SPX', 'NASDAQ:NDX', 'DJ:DJI', 'TVC:RUT'], query: { types: [] } },
+      columns: ['close', 'change', 'change_abs']
+    };
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!resp.ok) throw new Error('tv HTTP ' + resp.status);
+    const data = await resp.json();
+    const map = {};
+    for (const row of (data.data || [])) {
+      map[row.s] = { price: Number(row.d[0]), change: Number(row.d[1]) };
+    }
+    return map;
+  }
+
   // ===== COINGECKO / BINANCE API (gratis, tanpa key) =====
   async function fetchCoinGecko(coinId) {
     const url = `${CONFIG.COINGECKO_API}/simple/price?ids=${coinId}&vs_currencies=usd&include_24hr_change=true`;
@@ -255,6 +277,12 @@
   // ===== FETCH ALL =====
   async function fetchAllPrices() {
     let success = false;
+
+    // Fetch all US indices in one CORS-friendly request (TradingView Scanner)
+    let tvIndices = null;
+    try { tvIndices = await fetchTradingViewIndices(); }
+    catch (e) { console.warn('[cards-ui] TradingView indices failed:', e.message); }
+
     const tasks = state.pairs.map(async pair => {
       try {
         if (pair.source === 'coingecko') {
@@ -272,6 +300,17 @@
           state.liveSources[pair.ticker] = true;
           success = true;
         } else if (pair.source === 'yahoo') {
+          const tvMap = { SPX:'SP:SPX', NDX:'NASDAQ:NDX', DJI:'DJ:DJI', RUT:'TVC:RUT' };
+          const tvKey = tvMap[pair.ticker];
+          if (tvIndices && tvKey && tvIndices[tvKey]) {
+            const d = tvIndices[tvKey];
+            pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
+            state.priceHistory[pair.ticker].push(d.price);
+            if (state.priceHistory[pair.ticker].length > 120) state.priceHistory[pair.ticker].shift();
+            state.liveSources[pair.ticker] = true;
+            success = true;
+            return;
+          }
           const d = await fetchYahooQuote(pair.yahoo || pair.symbol);
           pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
           if (Array.isArray(d.closes) && d.closes.length > 0) {
