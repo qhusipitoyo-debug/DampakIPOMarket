@@ -5,7 +5,7 @@
   'use strict';
 
   const CONFIG = {
-    REFRESH_INTERVAL: 30000,
+    REFRESH_INTERVAL: 15000,
     STALE_THRESHOLD: 120000,
     DECIMAL_PLACES: 2,
     THEME_ROTATE_INTERVAL: 30000,
@@ -35,6 +35,7 @@
     lastUpdate: null,
     priceHistory: {},
     isLive: false,
+    liveSources: {},
     apiKey: localStorage.getItem('twelvedata_key') || ''
   };
 
@@ -114,7 +115,7 @@
     return data.values.map(v => parseFloat(v.close)).reverse();
   }
 
-  // ===== COINGECKO API =====
+  // ===== COINGECKO / BINANCE API (gratis, tanpa key) =====
   async function fetchCoinGecko(coinId) {
     const url = `${CONFIG.COINGECKO_API}/simple/price?ids=${coinId}&vs_currencies=usd&include_24hr_change=true`;
     const resp = await fetch(url, { signal: AbortSignal.timeout(10000) });
@@ -122,6 +123,16 @@
     const data = await resp.json();
     if (!data[coinId]) throw new Error('Coin not found');
     return { price: data[coinId].usd, change: data[coinId].usd_24h_change || 0 };
+  }
+
+  async function fetchBinancePrice(symbol) {
+    // symbol e.g. BTCUSDT
+    const url = `https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(symbol)}`;
+    const data = await fetchJson(url);
+    const price = Number(data.lastPrice);
+    const change = Number(data.priceChangePercent);
+    if (!Number.isFinite(price)) throw new Error('binance invalid');
+    return { price, change: Number.isFinite(change) ? change : 0 };
   }
 
   // ===== ATR & EMA =====
@@ -251,12 +262,14 @@
           pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
           state.priceHistory[pair.ticker].push(d.price);
           if (state.priceHistory[pair.ticker].length > 120) state.priceHistory[pair.ticker].shift();
+          state.liveSources[pair.ticker] = true;
           success = true;
         } else if (pair.source === 'goldapi') {
           const d = await fetchGoldPrice();
           pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
           state.priceHistory[pair.ticker].push(d.price);
           if (state.priceHistory[pair.ticker].length > 120) state.priceHistory[pair.ticker].shift();
+          state.liveSources[pair.ticker] = true;
           success = true;
         } else if (pair.source === 'yahoo') {
           const d = await fetchYahooQuote(pair.yahoo || pair.symbol);
@@ -266,6 +279,7 @@
           } else {
             state.priceHistory[pair.ticker].push(d.price);
           }
+          state.liveSources[pair.ticker] = true;
           success = true;
         } else if (pair.source === 'twelvedata' && getApiKey()) {
           const d = await fetchTwelveDataQuote(pair.symbol);
@@ -276,6 +290,7 @@
           } catch(e) {
             state.priceHistory[pair.ticker].push(d.price);
           }
+          state.liveSources[pair.ticker] = true;
           success = true;
         } else if (pair.source === 'manual') {
           if (!pair.price || pair.price === 0) pair.price = pair.ticker === 'ANT' ? 125.00 : 0;
@@ -283,6 +298,7 @@
           if (!state.priceHistory[pair.ticker].length && pair.price) state.priceHistory[pair.ticker].push(pair.price);
         }
       } catch (e) {
+        state.liveSources[pair.ticker] = false;
         console.warn('[cards-ui] Failed to fetch ' + pair.ticker + ':', e.message);
         if (!pair.price || pair.price === 0) {
           const fallback = { SPX:6827.41, NDX:24789.10, DJI:46501.00, RUT:2500.06, GOLD:3636.99, BTC:49394, ETH:1579.19, ANT:125.00 };
@@ -295,7 +311,10 @@
 
     // ensure no empty prices (fallback snapshot)
     const fallback = { SPX:6827.41, NDX:24789.10, DJI:46501.00, RUT:2500.06, GOLD:3636.99, BTC:49394, ETH:1579.19, ANT:125.00 };
-    state.pairs.forEach(p => { if (!p.price || p.price === 0) p.price = fallback[p.ticker] || p.price; });
+    state.pairs.forEach(p => {
+      if (!p.price || p.price === 0) p.price = fallback[p.ticker] || p.price;
+      if (p.source === 'manual') state.liveSources[p.ticker] = false;
+    });
 
     state.lastUpdate = new Date();
     state.isLive = success;
@@ -374,7 +393,10 @@
         <div class="market-card ${isExpired ? 'expired' : ''}">
           <div class="card-header">
             <span class="pair-name">${pair.ticker} - ${pair.name}</span>
-            <span class="sentiment-badge ${sentimentClass}">${pair.signal}</span>
+            <span style="display:flex;gap:6px;align-items:center">
+              <span class="sentiment-badge" style="font-size:10px;background:${state.liveSources[pair.ticker] ? 'rgba(52,211,153,.18)' : 'rgba(148,163,184,.16)'};color:${state.liveSources[pair.ticker] ? 'var(--positive)' : 'var(--text-secondary)'}">${state.liveSources[pair.ticker] ? 'LIVE' : 'SNAPSHOT'}</span>
+              <span class="sentiment-badge ${sentimentClass}">${pair.signal}</span>
+            </span>
           </div>
           <div class="card-values">
             <div class="value-item">
