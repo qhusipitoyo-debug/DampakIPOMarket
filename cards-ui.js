@@ -287,7 +287,14 @@
     const tasks = state.pairs.map(async pair => {
       try {
         if (pair.source === 'coingecko') {
-          const d = await fetchCoinGecko(pair.coinId);
+          let d;
+          try {
+            d = await fetchCoinGecko(pair.coinId);
+          } catch (cgErr) {
+            // Binance fallback (free, no key) when CoinGecko rate-limits
+            try { d = await fetchBinancePrice(pair.coinId === 'bitcoin' ? 'BTCUSDT' : 'ETHUSDT'); }
+            catch (bnErr) { throw cgErr; }
+          }
           pair.prevPrice = pair.price; pair.price = d.price; pair.change = d.change;
           state.priceHistory[pair.ticker].push(d.price);
           if (state.priceHistory[pair.ticker].length > 120) state.priceHistory[pair.ticker].shift();
